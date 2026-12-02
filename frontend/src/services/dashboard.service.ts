@@ -3,7 +3,7 @@ import type { Activity, Customer, Invoice, Product } from '@/types/api'
 
 export const dashboardService = {
   overview: () => api.get<Record<string, number>>('/dashboard/overview').then((response) => response.data),
-  salesChart: () => api.get<{ period: string; total: number }[]>('/dashboard/sales-chart').then((response) => response.data),
+  salesChart: () => api.get<({ day: string; amount: number | string } | { period: string; total: number | string })[]>('/dashboard/sales-chart').then((response) => response.data),
   recentInvoices: () => api.get<Invoice[]>('/dashboard/recent-invoices').then((response) => response.data),
   lowStock: () => api.get<Record<string, unknown>[]>('/dashboard/low-stock').then((response) => response.data),
   topProducts: () => api.get<Record<string, unknown>[]>('/dashboard/top-selling-products').then((response) => response.data),
@@ -28,12 +28,17 @@ export const reportService = {
   },
 }
 
+export type AccessRole = { id: string; role_key: string; name: string; description: string | null; is_system: boolean }
+export type AccessMember = { id: string; user_id: string; full_name: string; email: string; member_status: string; joined_at?: string | null; roles: { id: string; name: string; role_key: string }[] }
+
 export const accessService = {
-  members: () => api.get<{ items: { id: string; user_id: string; member_status: string; joined_at?: string | null }[] }>('/access/members', { params: { page_size: 100 } }).then((response) => response.data),
-  invite: (email: string, fullName: string) => api.post('/access/members/invite', { email, full_name: fullName }).then((response) => response.data),
+  members: () => api.get<{ items: AccessMember[] }>('/access/members').then((response) => response.data),
+  invite: (email: string, fullName: string, roleId: string) => api.post<{ temporary_password?: string }>('/access/members/invite', { email, full_name: fullName, role_id: roleId }).then((response) => response.data),
   setStatus: (id: string, member_status: string) => api.patch(`/access/members/${id}/status`, { member_status }).then((response) => response.data),
-  roles: () => api.get<{ items: { id: string; role_key: string; name: string; description: string | null; is_system: boolean }[] }>('/access/roles', { params: { page_size: 100 } }).then((response) => response.data),
-  createRole: (body: { role_key: string; name: string; description?: string }) => api.post('/access/roles', body).then((response) => response.data),
+  setRoles: (id: string, roleIds: string[]) => api.put(`/access/members/${id}/roles`, { ids: roleIds }),
+  roles: () => api.get<{ items: AccessRole[] }>('/access/roles', { params: { page_size: 100 } }).then((response) => response.data),
+  createRole: (body: { role_key: string; name: string; description?: string }) => api.post<AccessRole>('/access/roles', body).then((response) => response.data),
+  deleteRole: (id: string) => api.delete(`/access/roles/${id}`),
   permissions: () => api.get<{ id: string; permission_key: string; module_key: string; description: string | null }[]>('/access/permissions').then((response) => response.data),
   rolePermissions: (id: string) => api.get<{ permission_ids: string[] }>(`/access/roles/${id}/permissions`).then((response) => response.data),
   setRolePermissions: (id: string, ids: string[]) => api.put(`/access/roles/${id}/permissions`, { ids }),

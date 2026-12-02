@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { adminApi, apiError, type Branch, type Member, type Permission, type Role } from '@/api'
-import { Button, DataTable, Field, PageHeader, StatusBadge, useToast } from '@/ui'
+import { adminApi, apiError, type Branch, type Member, type Permission, type Role, type WorkspaceSettings } from '@/api'
+import { Button, DataTable, Field, PageHeader, SelectField, StatusBadge, useToast } from '@/ui'
 
 export function OrganizationPage() {
   const { id = '' } = useParams()
@@ -57,6 +57,7 @@ export function OrganizationPage() {
         <Field label="Phone" value={current.phone} onChange={(event) => setProfile({ ...current, phone: event.target.value })} />
         <Button className="w-fit" type="submit">Save profile</Button>
       </form>
+      <WorkspaceSettingsPanel id={id} />
       <section className="space-y-3">
         <h2 className="font-semibold">Branches</h2>
         <form className="flex flex-wrap gap-2" onSubmit={async (event) => {
@@ -150,32 +151,166 @@ export function OrganizationPage() {
             { key: 'action', label: '', render: (item) => item.is_system ? null : <Button variant="ghost" onClick={() => adminApi.deleteRole(id, item.id).then(refresh).catch((error) => toast(apiError(error), 'error'))}>Delete</Button> },
           ]}
         />
-        <h3 className="text-sm font-semibold">Role permissions</h3>
-        <DataTable
-          rows={selectedRole ? (permissions.data ?? []) : []}
-          empty={selectedRole ? 'No permissions are defined.' : 'Select a role to edit its permissions.'}
-          rowKey={(item: Permission) => item.id}
-          columns={[
-            { key: 'assigned', label: 'Assigned', render: (item) => {
-              const ids = new Set(assigned.data?.permission_ids ?? [])
-              return <input type="checkbox" checked={ids.has(item.id)} onChange={async (event) => {
-                const next = new Set(ids)
-                if (event.target.checked) next.add(item.id)
-                else next.delete(item.id)
-                try {
-                  await adminApi.setRolePermissions(id, selectedRole, [...next])
-                  queryClient.invalidateQueries({ queryKey: ['role-permissions', id, selectedRole] })
-                } catch (error) {
-                  toast(apiError(error), 'error')
-                }
-              }} />
-            } },
-            { key: 'module_key', label: 'Module', render: (item) => item.module_key },
-            { key: 'permission_key', label: 'Permission', render: (item) => item.permission_key },
-            { key: 'description', label: 'Description', render: (item) => item.description || '—' },
-          ]}
+        <ModuleAccess
+          role={roles.data?.items.find((item) => item.id === selectedRole)}
+          permissions={permissions.data ?? []}
+          assigned={assigned.data?.permission_ids ?? []}
+          onChange={async (ids) => {
+            try {
+              await adminApi.setRolePermissions(id, selectedRole, ids)
+              queryClient.invalidateQueries({ queryKey: ['role-permissions', id, selectedRole] })
+            } catch (error) {
+              toast(apiError(error), 'error')
+            }
+          }}
         />
       </section>
+    </div>
+  )
+}
+
+function WorkspaceSettingsPanel({ id }: { id: string }) {
+  const toast = useToast()
+  const queryClient = useQueryClient()
+  const workspace = useQuery({ queryKey: ['admin-workspace', id], queryFn: () => adminApi.workspace(id) })
+  const [draft, setDraft] = useState<WorkspaceSettings | null>(null)
+  const source = workspace.data
+  const current = draft ?? (source ? { ...source, website: source.website ?? '', tax_registration_no: source.tax_registration_no ?? '' } : null)
+  if (!current) return <p className="text-sm text-muted">Loading workspace settings…</p>
+  const update = (patch: Partial<WorkspaceSettings>) => setDraft({ ...current, website: current.website ?? '', tax_registration_no: current.tax_registration_no ?? '', ...patch })
+  return (
+    <form
+      className="panel space-y-4 p-4"
+      onSubmit={async (event) => {
+        event.preventDefault()
+        try {
+          await adminApi.updateWorkspace(id, {
+            theme: current.theme,
+            brand_color: current.brand_color,
+            website: current.website ?? '',
+            tax_registration_no: current.tax_registration_no ?? '',
+            default_currency: current.default_currency,
+            timezone: current.timezone,
+            tax_inclusive_pricing: current.tax_inclusive_pricing,
+            allow_partial_payment: current.allow_partial_payment,
+            default_payment_terms_days: Number(current.default_payment_terms_days),
+            default_due_days: Number(current.default_due_days),
+            features: Object.fromEntries(current.features.map((feature) => [feature.key, feature.enabled])),
+          })
+          setDraft(null)
+          await queryClient.invalidateQueries({ queryKey: ['admin-workspace', id] })
+          toast('Workspace settings saved')
+        } catch (error) {
+          toast(apiError(error), 'error')
+        }
+      }}
+    >
+      <div>
+        <h2 className="font-semibold">Theme and workspace</h2>
+        <p className="text-sm text-muted">These settings apply to the billing app for this organization.</p>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        <SelectField label="Theme" value={current.theme} onChange={(event) => update({ theme: event.target.value as 'light' | 'dark' })}>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </SelectField>
+        <label className="block text-sm">
+          <span className="mb-1 block text-muted">Brand color</span>
+          <input className="h-10 w-full cursor-pointer rounded-lg border border-line bg-card px-2" type="color" value={current.brand_color || '#2563EB'} onChange={(event) => update({ brand_color: event.target.value })} />
+        </label>
+        <Field label="Website" value={current.website ?? ''} onChange={(event) => update({ website: event.target.value })} />
+        <Field label="GSTIN" value={current.tax_registration_no ?? ''} onChange={(event) => update({ tax_registration_no: event.target.value })} />
+        <Field label="Currency" maxLength={3} value={current.default_currency} onChange={(event) => update({ default_currency: event.target.value.toUpperCase() })} />
+        <Field label="Timezone" value={current.timezone} onChange={(event) => update({ timezone: event.target.value })} />
+        <Field label="Payment terms (days)" type="number" min={0} value={current.default_payment_terms_days} onChange={(event) => update({ default_payment_terms_days: Number(event.target.value) })} />
+        <Field label="Due days" type="number" min={0} value={current.default_due_days} onChange={(event) => update({ default_due_days: Number(event.target.value) })} />
+      </div>
+      <div className="flex flex-wrap gap-4 text-sm">
+        <label className="flex items-center gap-2">
+          <input type="checkbox" className="size-4 accent-brand" checked={current.tax_inclusive_pricing} onChange={(event) => update({ tax_inclusive_pricing: event.target.checked })} />
+          Prices include tax
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" className="size-4 accent-brand" checked={current.allow_partial_payment} onChange={(event) => update({ allow_partial_payment: event.target.checked })} />
+          Allow partial payments
+        </label>
+      </div>
+      <div>
+        <h2 className="font-semibold">Features</h2>
+        <p className="mb-3 text-sm text-muted">Turn a feature off to hide it for everyone in this organization, including the owner.</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {current.features.map((feature) => (
+            <label key={feature.key} className="flex items-center gap-3 rounded-lg border border-line p-3 text-sm">
+              <input
+                type="checkbox"
+                className="size-4 accent-brand"
+                checked={feature.enabled}
+                onChange={(event) => update({ features: current.features.map((item) => item.key === feature.key ? { ...item, enabled: event.target.checked } : item) })}
+              />
+              <span className="font-medium">{feature.name}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+      <Button className="w-fit" type="submit">Save workspace</Button>
+    </form>
+  )
+}
+
+const MODULES = [
+  { label: 'CRM', detail: 'Customers, leads, opportunities, and activities', permissions: ['crm.read', 'crm.write'] },
+  { label: 'Inventory', detail: 'Products, warehouses, and stock', permissions: ['inventory.read', 'inventory.write'] },
+  { label: 'Billing', detail: 'Quotations, orders, invoices, and payments', permissions: ['billing.read', 'billing.write'] },
+  { label: 'Purchasing', detail: 'Suppliers and purchase documents', permissions: ['purchasing.read', 'purchasing.write'] },
+  { label: 'Expenses', detail: 'Expense records', permissions: ['expenses.read', 'expenses.write'] },
+  { label: 'Reports', detail: 'Sales, stock, and finance reports', permissions: ['reports.read'] },
+]
+
+function ModuleAccess({ role, permissions, assigned, onChange }: { role?: Role; permissions: Permission[]; assigned: string[]; onChange: (ids: string[]) => void }) {
+  if (!role) return <p className="text-sm text-muted">Select a role to choose the modules it can open.</p>
+  const locked = role.role_key === 'owner'
+  const ids = new Set(assigned)
+  const idFor = (key: string) => permissions.find((item) => item.permission_key === key)?.id
+  const enabled = (keys: string[]) => keys.every((key) => {
+    const permissionId = idFor(key)
+    return Boolean(permissionId && ids.has(permissionId))
+  })
+  return (
+    <div>
+      <h3 className="mb-1 text-sm font-semibold">Module access</h3>
+      <p className="mb-3 text-sm text-muted">{locked ? 'The owner can open every module.' : 'Turn on the modules this role can open, such as CRM only or CRM, billing, and inventory.'}</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {MODULES.map((item) => (
+          <label key={item.label} className="flex items-start gap-3 rounded-lg border border-line p-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1 size-4 accent-brand"
+              checked={locked || enabled(item.permissions)}
+              disabled={locked}
+              onChange={(event) => {
+                const managed = new Set(MODULES.flatMap((module) => module.permissions))
+                const next = new Set(assigned.filter((permissionId) => {
+                  const key = permissions.find((permission) => permission.id === permissionId)?.permission_key
+                  return key ? !managed.has(key) : true
+                }))
+                for (const module of MODULES) {
+                  const turnOn = module.label === item.label ? event.target.checked : enabled(module.permissions)
+                  if (!turnOn) continue
+                  for (const key of module.permissions) {
+                    const permissionId = idFor(key)
+                    if (permissionId) next.add(permissionId)
+                  }
+                }
+                onChange([...next])
+              }}
+            />
+            <span>
+              <span className="block font-medium">{item.label}</span>
+              <span className="block text-xs text-muted">{item.detail}</span>
+            </span>
+          </label>
+        ))}
+      </div>
     </div>
   )
 }

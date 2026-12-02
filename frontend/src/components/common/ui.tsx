@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { Eye, EyeOff, X } from 'lucide-react'
 import { createContext, useContext, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { statusTone, type StatusTone } from '@/styles/tokens'
 
@@ -31,19 +31,28 @@ export function useToast() {
 
 export function Button({ variant = 'primary', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' | 'ghost' }) {
   const styles = {
-    primary: 'bg-brand text-white hover:bg-electric',
+    primary: 'bg-brand text-(--on-brand) hover:brightness-95',
     secondary: 'control text-ink hover:bg-brand/10',
-    danger: 'bg-danger text-white hover:opacity-90',
+    danger: 'bg-danger text-(--on-danger) hover:opacity-90',
     ghost: 'text-ink hover:bg-brand/10',
   }
-  return <button className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]} ${className}`} {...props} />
+  return <button className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold motion-safe:transition motion-safe:duration-100 motion-safe:ease-out disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]} ${className}`} {...props} />
 }
 
-export function Field({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+export function Field({ label, type, className = '', ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+  const [visible, setVisible] = useState(false)
+  const password = type === 'password'
   return (
     <label className="block text-sm">
       <span className="mb-1 block text-muted">{label}</span>
-      <input className="control w-full px-3 py-2" {...props} />
+      <span className="relative block">
+        <input className={`control w-full px-3 py-2 ${password ? 'pr-10' : ''} ${className}`} type={password && visible ? 'text' : type} {...props} />
+        {password ? (
+          <button type="button" className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted hover:text-ink" aria-label={visible ? 'Hide password' : 'Show password'} onMouseDown={(event) => event.preventDefault()} onClick={() => setVisible((current) => !current)}>
+            {visible ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+        ) : null}
+      </span>
     </label>
   )
 }
@@ -97,7 +106,7 @@ export function PageHeader({ title, subtitle, children }: { title: string; subti
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold">{title}</h1>
+        <h1 className="page-title">{title}</h1>
         {subtitle ? <p className="mt-1 max-w-3xl text-sm text-muted">{subtitle}</p> : null}
       </div>
       <div className="flex flex-wrap gap-2">{children}</div>
@@ -110,7 +119,7 @@ export function EmptyState({ title, detail }: { title: string; detail: string })
 }
 
 export function Skeleton() {
-  return <div className="h-24 animate-pulse rounded-xl bg-line" />
+  return <div className="h-24 rounded-xl bg-line motion-safe:animate-pulse" />
 }
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {

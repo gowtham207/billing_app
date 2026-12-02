@@ -14,5 +14,5 @@ export const customerService = {
     api.put<Address>(`/crm/customers/${id}/addresses/${addressId}`, body).then((response) => response.data),
   notes: (id: string) => api.get<{ id: string; note: string; created_at: string }[]>(`/crm/customers/${id}/notes`).then((response) => response.data),
   addNote: (id: string, note: string) => api.post(`/crm/customers/${id}/notes`, { customer_id: id, note }).then((response) => response.data),
-  outstanding: (id: string) => api.get<{ outstanding?: string | number }>(`/billing/customers/${id}/outstanding`).then((response) => response.data),
+  outstanding: (id: string) => api.get<{ outstanding?: string | number; billed?: string | number }>(`/billing/customers/${id}/outstanding`).then((response) => response.data),
 }

@@ -10,6 +10,6 @@ export default defineConfig({
   resolve: { alias: { '@': `${root}/src` } },
   server: {
     port: 5175,
-    proxy: { '/api': 'http://127.0.0.1:8001' },
+    proxy: { '/api': 'http://127.0.0.1:8000' },
   },
 })

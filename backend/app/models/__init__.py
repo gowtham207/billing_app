@@ -1,4 +1,4 @@
-from app.models.extras import AdminSession, AdminUser, AuthSession, EmailVerificationToken, Notification, PasswordResetToken
+from app.models.extras import AdminSession, AdminUser, AuthSession, EmailVerificationToken, Notification, OrganizationPreference, PasswordResetToken
 from app.models.generated import GENERATED_MODELS
 
 for _model in GENERATED_MODELS.values():
@@ -10,5 +10,6 @@ __all__ = sorted(model.__name__ for model in GENERATED_MODELS.values()) + [
     "AuthSession",
     "EmailVerificationToken",
     "Notification",
+    "OrganizationPreference",
     "PasswordResetToken",
 ]

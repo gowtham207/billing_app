@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.v1.mount import mount_collection, mount_item
-from app.core.deps import Context, get_db, require_org, require_write
+from app.core.deps import Context, get_db, module_access, require_org, require_write
 from app.models import GoodsReceipt, Payment, PurchaseInvoice, PurchaseOrder, Supplier, SupplierAddress, SupplierPayment
 from app.schemas.generated import (
     GoodsReceiptRead,
@@ -34,7 +34,7 @@ from app.services.documents import (
     record_payment,
 )
 
-router = APIRouter(prefix="/purchases", tags=["Purchasing"])
+router = APIRouter(prefix="/purchases", tags=["Purchasing"], dependencies=[Depends(module_access("purchasing.read", "purchasing.write", "purchasing"))])
 P = "purchasing.write"
 
 mount_collection(router, name="suppliers", path="/suppliers", model=Supplier, read=SupplierRead, create=SupplierCreate, tag="Purchasing", search=("name", "supplier_code", "email"), permission=P)

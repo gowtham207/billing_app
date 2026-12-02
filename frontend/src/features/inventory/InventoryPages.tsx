@@ -140,7 +140,7 @@ export function ProductsPage() {
               return (
                 <tr key={product.id} className="border-t border-line">
                   <td className="px-3 py-2"><Link className="text-brand underline" to={`/inventory/products/${product.id}`}>{product.name}</Link>{low ? <span className="ml-2"><StatusBadge value="Low stock" /></span> : null}</td>
-                  <td className="px-3 py-2">{product.sku}</td>
+                  <td className="px-3 py-2 font-mono">{product.sku}</td>
                   <td className="px-3 py-2">{product.barcode}</td>
                   <td className="px-3 py-2">{formatInr(product.selling_price)}</td>
                   <td className="px-3 py-2">{available ?? '—'} / min {product.reorder_level}</td>

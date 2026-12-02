@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Building2, MapPin, Pencil, Search } from 'lucide-react'
-import { useState } from 'react'
+import { Building2, MapPin, Pencil, Search, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { adminApi, apiError, type MembershipMap, type User } from '@/api'
 import { Button, Field, Modal, SelectField, useToast } from '@/ui'
 
@@ -21,11 +21,28 @@ export function UsersPage() {
   const [editForm, setEditForm] = useState({ full_name: '', email: '', phone: '', password: '', is_active: true })
   const [assigning, setAssigning] = useState<User | null>(null)
   const [assignOrgs, setAssignOrgs] = useState<OrgPick[]>([])
+  const createBox = useRef<HTMLDivElement>(null)
 
   const users = useQuery({ queryKey: ['admin-users', q], queryFn: () => adminApi.users(q) })
   const organizations = useQuery({ queryKey: ['admin-orgs'], queryFn: () => adminApi.organizations() })
   const memberships = useQuery({ queryKey: ['admin-memberships'], queryFn: adminApi.memberships })
   const filterBranches = useQuery({ queryKey: ['admin-branches', organizationFilter], enabled: Boolean(organizationFilter), queryFn: () => adminApi.branches(organizationFilter) })
+
+  useEffect(() => {
+    if (!creating) return
+    const close = (event: MouseEvent) => {
+      if (!createBox.current?.contains(event.target as Node)) setCreating(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setCreating(false)
+    }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [creating])
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['admin-users'] })
@@ -88,7 +105,42 @@ export function UsersPage() {
             {branchChoices.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </label>
-        <Button className="ml-auto" onClick={() => { setCreateForm(emptyCreate); setCreateOrgs([]); setCreating(true) }}>Create user</Button>
+        <div className="relative ml-auto" ref={createBox}>
+          <Button aria-expanded={creating} aria-haspopup="dialog" onClick={() => { setCreateForm(emptyCreate); setCreateOrgs([]); setCreating((open) => !open) }}>Create user</Button>
+          {creating ? (
+            <div className="panel absolute top-full right-0 z-30 mt-2 w-[min(36rem,calc(100vw-2rem))] shadow-xl" role="dialog" aria-label="Create user">
+              <div className="flex items-center justify-between border-b border-line px-4 py-3">
+                <h2 className="font-semibold">Create user</h2>
+                <button type="button" aria-label="Close" onClick={() => setCreating(false)}><X size={18} /></button>
+              </div>
+              <form className="grid max-h-[min(32rem,70vh)] gap-3 overflow-y-auto p-4" onSubmit={async (event) => {
+                event.preventDefault()
+                try {
+                  const created = await adminApi.createUser({
+                    full_name: createForm.full_name,
+                    email: createForm.email,
+                    password: createForm.password,
+                    phone: createForm.phone || undefined,
+                  })
+                  await saveOrganisations(created.id, createOrgs)
+                  setCreating(false)
+                  toast(createOrgs.length > 1 ? `User created in ${createOrgs.length} organisations` : 'Workspace user created')
+                  refresh()
+                } catch (error) {
+                  toast(apiError(error), 'error')
+                }
+              }}>
+                <Field label="Name" value={createForm.full_name} onChange={(event) => setCreateForm({ ...createForm, full_name: event.target.value })} required />
+                <Field label="Email" type="email" value={createForm.email} onChange={(event) => setCreateForm({ ...createForm, email: event.target.value })} required />
+                <Field label="Password" type="password" value={createForm.password} onChange={(event) => setCreateForm({ ...createForm, password: event.target.value })} required minLength={8} />
+                <Field label="Phone" value={createForm.phone} onChange={(event) => setCreateForm({ ...createForm, phone: event.target.value })} />
+                <OrgChecklist selected={createOrgs} onChange={setCreateOrgs} />
+                <p className="text-xs text-muted">The role on each organisation decides which modules this user can open.</p>
+                <div className="flex justify-end"><Button type="submit">Create user</Button></div>
+              </form>
+            </div>
+          ) : null}
+        </div>
       </div>
 
       <div className="data-table">
@@ -146,33 +198,6 @@ export function UsersPage() {
           </tbody>
         </table>
       </div>
-
-      <Modal title="Create user" wide open={creating} onClose={() => setCreating(false)}>
-        <form className="grid gap-3" onSubmit={async (event) => {
-          event.preventDefault()
-          try {
-            const created = await adminApi.createUser({
-              full_name: createForm.full_name,
-              email: createForm.email,
-              password: createForm.password,
-              phone: createForm.phone || undefined,
-            })
-            await saveOrganisations(created.id, createOrgs)
-            setCreating(false)
-            toast(createOrgs.length > 1 ? `User created in ${createOrgs.length} organisations` : 'Workspace user created')
-            refresh()
-          } catch (error) {
-            toast(apiError(error), 'error')
-          }
-        }}>
-          <Field label="Name" value={createForm.full_name} onChange={(event) => setCreateForm({ ...createForm, full_name: event.target.value })} required />
-          <Field label="Email" type="email" value={createForm.email} onChange={(event) => setCreateForm({ ...createForm, email: event.target.value })} required />
-          <Field label="Password" type="password" value={createForm.password} onChange={(event) => setCreateForm({ ...createForm, password: event.target.value })} required minLength={8} />
-          <Field label="Phone" value={createForm.phone} onChange={(event) => setCreateForm({ ...createForm, phone: event.target.value })} />
-          <OrgChecklist selected={createOrgs} onChange={setCreateOrgs} />
-          <Button type="submit">Create user</Button>
-        </form>
-      </Modal>
 
       <Modal title="Edit user" open={editing !== null} onClose={() => setEditing(null)}>
         <form className="grid gap-3" onSubmit={async (event) => {

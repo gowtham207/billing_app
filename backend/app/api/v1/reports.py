@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.v1.mount import mount_collection, mount_item
-from app.core.deps import Context, get_db, require_org, require_write
+from app.core.deps import Context, get_db, module_access, require_org, require_write
 from app.models import KpiDefinition, ReportDefinition, ReportSchedule, SavedReport
 from app.schemas.generated import (
     KpiDefinitionRead,
@@ -25,7 +25,7 @@ from app.services.export import as_csv, as_xlsx
 from app.services.pdf import build_pdf
 from app.services.reports import REPORTS
 
-router = APIRouter(prefix="/reports", tags=["Reports & Analytics"])
+router = APIRouter(prefix="/reports", tags=["Reports & Analytics"], dependencies=[Depends(module_access("reports.read", feature="analytics"))])
 
 
 def _coerce(filters: dict) -> dict:

@@ -4,14 +4,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.api.v1.mount import mount_collection, mount_item
-from app.core.deps import Context, get_db, require_org, require_write
+from app.core.deps import Context, get_db, module_access, require_org, require_write
 from app.models import Expense, ExpenseCategory
 from app.schemas.generated import ExpenseCategoryCreate, ExpenseCategoryRead, ExpenseCategoryUpdate, ExpenseRead
 from app.schemas.requests import ExpenseCreateRequest
 from app.services.common import get_scoped, set_status, status_key
 from app.services.documents import create_expense
 
-router = APIRouter(prefix="/expenses", tags=["Expenses"])
+router = APIRouter(prefix="/expenses", tags=["Expenses"], dependencies=[Depends(module_access("expenses.read", "expenses.write", "expenses"))])
 P = "expenses.write"
 
 mount_collection(

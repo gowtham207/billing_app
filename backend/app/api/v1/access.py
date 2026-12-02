@@ -1,9 +1,11 @@
+import json
 import secrets
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -15,7 +17,14 @@ from app.schemas.requests import IdList, InviteMember
 from app.services.auth_service import find_user
 from app.services.common import apply_update, create_model, delete_model, get_scoped, paginate
 
-router = APIRouter(prefix="/access", tags=["Access Control"])
+def _settings_feature(db: Session = Depends(get_db), ctx: Context = Depends(require_org)) -> None:
+    from app.core.deps import _feature_enabled
+
+    if ctx.organization_id and not _feature_enabled(db, ctx.organization_id, "settings"):
+        raise HTTPException(status_code=403, detail="This feature is turned off for the organization")
+
+
+router = APIRouter(prefix="/access", tags=["Access Control"], dependencies=[Depends(_settings_feature)])
 
 
 class MemberStatusBody(BaseModel):
@@ -24,8 +33,45 @@ class MemberStatusBody(BaseModel):
 
 
 @router.get("/members")
-def list_members(page: int = 1, page_size: int = 20, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    return paginate(db, OrganizationMember, ctx.organization_id, page=page, page_size=page_size)
+def list_members(db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
+    require_write(ctx, "access.manage")
+    rows = db.execute(
+        text(
+            """
+            SELECT m.id, m.user_id, u.full_name, u.email, m.member_status, m.joined_at,
+                   COALESCE(
+                     json_agg(json_build_object('id', r.id, 'name', r.name, 'role_key', r.role_key))
+                     FILTER (WHERE r.id IS NOT NULL),
+                     '[]'
+                   ) AS roles
+            FROM app.organization_members m
+            JOIN app.users u ON u.id = m.user_id
+            LEFT JOIN app.member_roles mr
+              ON mr.organization_id = m.organization_id AND mr.member_id = m.id
+            LEFT JOIN app.roles r
+              ON r.organization_id = mr.organization_id AND r.id = mr.role_id
+            WHERE m.organization_id = :organization_id AND m.member_status <> 'removed'
+            GROUP BY m.id, m.user_id, u.full_name, u.email, m.member_status, m.joined_at
+            ORDER BY u.full_name
+            """
+        ),
+        {"organization_id": ctx.organization_id},
+    ).mappings().all()
+    items = []
+    for row in rows:
+        roles = row["roles"]
+        if isinstance(roles, str):
+            roles = json.loads(roles)
+        items.append({
+            "id": row["id"],
+            "user_id": row["user_id"],
+            "full_name": row["full_name"],
+            "email": row["email"],
+            "member_status": row["member_status"],
+            "joined_at": row["joined_at"],
+            "roles": roles or [],
+        })
+    return {"items": items, "total": len(items), "page": 1, "page_size": max(len(items), 1)}
 
 
 @router.post("/members/invite", status_code=201)
@@ -49,10 +95,16 @@ def invite_member(body: InviteMember, db: Session = Depends(get_db), ctx: Contex
     member = create_model(
         db,
         OrganizationMember,
-        {"organization_id": ctx.organization_id, "user_id": user.id, "member_status": "invited"},
+        {"organization_id": ctx.organization_id, "user_id": user.id, "member_status": "active", "joined_at": datetime.now(timezone.utc)},
         ctx,
         "organization_members",
     )
+    if body.role_id is not None:
+        role = get_scoped(db, Role, body.role_id, ctx.organization_id)
+        if role.role_key == "owner":
+            raise HTTPException(status_code=422, detail="The owner role stays with the organization owner")
+        db.add(MemberRole(organization_id=ctx.organization_id, member_id=member.id, role_id=role.id, assigned_by=ctx.user.id))
+        db.flush()
     payload = {"member": OrganizationMemberRead.model_validate(member)}
     if temporary_password and settings.expose_dev_tokens:
         payload["temporary_password"] = temporary_password
@@ -118,7 +170,10 @@ def update_role(id: uuid.UUID, body: RoleUpdate, db: Session = Depends(get_db), 
 @router.delete("/roles/{id}", status_code=204)
 def delete_role(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     require_write(ctx, "access.manage")
-    delete_model(db, get_scoped(db, Role, id, ctx.organization_id), ctx)
+    role = get_scoped(db, Role, id, ctx.organization_id)
+    if role.is_system or role.role_key == "owner":
+        raise HTTPException(status_code=409, detail="This role cannot be deleted")
+    delete_model(db, role, ctx)
     return Response(status_code=204)
 
 
@@ -164,6 +219,19 @@ def assign_permissions(id: uuid.UUID, body: IdList, db: Session = Depends(get_db
 def assign_roles(id: uuid.UUID, body: IdList, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     require_write(ctx, "access.manage")
     get_scoped(db, OrganizationMember, id, ctx.organization_id)
+    owner = db.scalar(select(Role).where(Role.organization_id == ctx.organization_id, Role.role_key == "owner"))
+    if owner is not None:
+        holds_owner = db.scalar(
+            select(MemberRole).where(
+                MemberRole.organization_id == ctx.organization_id,
+                MemberRole.member_id == id,
+                MemberRole.role_id == owner.id,
+            )
+        )
+        if holds_owner is not None and owner.id not in body.ids:
+            raise HTTPException(status_code=422, detail="The owner role cannot be removed")
+        if owner.id in body.ids and holds_owner is None:
+            raise HTTPException(status_code=422, detail="The owner role stays with the organization owner")
     _replace(
         db,
         MemberRole,

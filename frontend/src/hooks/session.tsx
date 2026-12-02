@@ -14,6 +14,7 @@ type Session = {
   permissions: string[]
   roles: string[]
   organizations: Membership[]
+  modules: string[] | null
 }
 
 type SessionContextValue = Session & {
@@ -41,6 +42,7 @@ const empty: Session = {
   permissions: [],
   roles: [],
   organizations: [],
+  modules: null,
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null)
@@ -81,8 +83,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     )
   }, [session.accessToken, session.refreshToken])
 
+  const applyWorkspace = (me: MeResponse) => {
+    if (me.theme === 'light' || me.theme === 'dark') setThemeState(me.theme)
+    const brandColor = me.brand_color?.toUpperCase()
+    const style = document.documentElement.style
+    if (brandColor && brandColor !== '#2563EB') {
+      style.setProperty('--brand', brandColor)
+      const channels = [1, 3, 5].map((offset) => parseInt(brandColor.slice(offset, offset + 2), 16) / 255)
+      const [red, green, blue] = channels.map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+      const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+      style.setProperty('--on-brand', luminance > 0.179 ? '#000' : '#fff')
+    } else {
+      style.removeProperty('--brand')
+      style.removeProperty('--on-brand')
+    }
+  }
+
   const refreshProfile = async () => {
     const me = await authService.me()
+    applyWorkspace(me)
     setSession((current) => {
       const next = {
         ...current,
@@ -91,6 +110,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         organizations: me.organizations,
         permissions: me.permissions,
         roles: me.roles,
+        modules: me.modules ?? null,
       }
       localStorage.setItem(STORAGE, JSON.stringify(next))
       return next
@@ -119,6 +139,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       user: tokens.user ?? session.user,
     })
     const me = await authService.me()
+    applyWorkspace(me)
     persist({
       accessToken: tokens.access_token,
       refreshToken: tokens.refresh_token,
@@ -129,6 +150,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       permissions: me.permissions,
       roles: me.roles,
       organizations: me.organizations,
+      modules: me.modules ?? null,
     })
     return me
   }
@@ -138,10 +160,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       ...session,
       ready,
       theme,
-      setTheme: setThemeState,
+      setTheme: (next) => {
+        setThemeState(next)
+        if (session.accessToken && allows({ permissions: session.permissions, roles: session.roles, platformAdmin: Boolean(session.user?.is_platform_admin), modules: session.modules }, 'settings.write')) {
+          authService.appearance({ theme: next }).catch(() => undefined)
+        }
+      },
       setBranchId: (branchId) => persist({ ...session, branchId, branchChosen: true }),
       skipBranch: () => persist({ ...session, branchId: null, branchChosen: true }),
-      can: (permission) => allows({ permissions: session.permissions, roles: session.roles, platformAdmin: Boolean(session.user?.is_platform_admin) }, permission),
+      can: (permission) => allows({ permissions: session.permissions, roles: session.roles, platformAdmin: Boolean(session.user?.is_platform_admin), modules: session.modules }, permission),
       login: async (email, password) => acceptTokens(await authService.login(email, password)),
       logout: async () => {
         if (session.refreshToken) await authService.logout(session.refreshToken).catch(() => undefined)

@@ -75,6 +75,15 @@ CREATE INDEX IF NOT EXISTS ix_notifications_user_read ON app.notifications (user
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA app TO billing_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO billing_app;
 
+CREATE TABLE IF NOT EXISTS app.organization_preferences (
+    organization_id uuid PRIMARY KEY REFERENCES app.organizations(id) ON DELETE CASCADE,
+    theme varchar(20) NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark')),
+    brand_color varchar(20) NOT NULL DEFAULT '#2563EB',
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON app.organization_preferences TO billing_app;
+
 INSERT INTO app.modules (module_key, name) VALUES
     ('crm', 'CRM'),
     ('inventory', 'Inventory'),

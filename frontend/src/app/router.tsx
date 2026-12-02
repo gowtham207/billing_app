@@ -21,6 +21,12 @@ function Guard({ children }: { children: ReactNode }) {
   return children
 }
 
+function Allow({ permission, children }: { permission: string; children: ReactNode }) {
+  const session = useSession()
+  if (!session.can(permission)) return <p className="text-sm text-muted">Your role does not include this module.</p>
+  return children
+}
+
 export function AppRouter() {
   return (
     <Routes>
@@ -29,42 +35,42 @@ export function AppRouter() {
       <Route path="/select-organization" element={<SelectOrganizationPage />} />
       <Route element={<Guard><AppShell /></Guard>}>
         <Route index element={<DashboardPage />} />
-        <Route path="crm/customers" element={<CustomersPage />} />
-        <Route path="crm/customers/:id" element={<CustomerDetailPage />} />
-        <Route path="crm/leads" element={<KanbanPage />} />
-        <Route path="crm/opportunities" element={<OpportunitiesPage />} />
-        <Route path="crm/activities" element={<ActivitiesPage />} />
-        <Route path="crm/kanban" element={<KanbanPage />} />
-        <Route path="inventory/products" element={<ProductsPage />} />
-        <Route path="inventory/products/:id" element={<ProductDetailPage />} />
-        <Route path="inventory/categories" element={<CategoriesPage />} />
-        <Route path="inventory/brands" element={<SimpleCatalogPage title="Brands" kind="brands" />} />
-        <Route path="inventory/units" element={<SimpleCatalogPage title="Units" kind="units" />} />
-        <Route path="inventory/warehouses" element={<SimpleCatalogPage title="Warehouses" kind="warehouses" />} />
-        <Route path="inventory/stock" element={<StockPage />} />
-        <Route path="inventory/movements" element={<MovementsPage />} />
-        <Route path="billing" element={<BillingHomePage />} />
-        <Route path="billing/quotations" element={<QuotationsPage />} />
-        <Route path="billing/quotations/new" element={<QuotationEditorPage />} />
-        <Route path="billing/quotations/:id/edit" element={<QuotationEditorPage />} />
-        <Route path="billing/quotations/:id" element={<QuotationDetailPage />} />
-        <Route path="billing/orders" element={<SalesOrdersPage />} />
-        <Route path="billing/orders/new" element={<SalesOrderEditorPage />} />
-        <Route path="billing/orders/:id/edit" element={<SalesOrderEditorPage />} />
-        <Route path="billing/orders/:id" element={<SalesOrderDetailPage />} />
-        <Route path="billing/invoices" element={<InvoicesPage />} />
-        <Route path="billing/invoices/new" element={<InvoiceEditorPage />} />
-        <Route path="billing/invoices/:id/edit" element={<InvoiceEditorPage />} />
-        <Route path="billing/invoices/:id" element={<InvoiceDetailPage />} />
-        <Route path="billing/payments" element={<PaymentsPage />} />
-        <Route path="billing/credit-notes" element={<DocumentPage title="Credit notes" path="/billing/credit-notes" />} />
-        <Route path="billing/settings" element={<BillingSettingsPage />} />
-        <Route path="purchasing" element={<PurchasingPage />} />
-        <Route path="expenses" element={<ExpensesPage />} />
-        <Route path="reports" element={<ReportsPage />} />
-        <Route path="settings/organization" element={<OrganizationSettingsPage />} />
-        <Route path="settings/users" element={<UsersPage />} />
-        <Route path="settings/roles" element={<RolesPage />} />
+        <Route path="crm/customers" element={<Allow permission="crm.read"><CustomersPage /></Allow>} />
+        <Route path="crm/customers/:id" element={<Allow permission="crm.read"><CustomerDetailPage /></Allow>} />
+        <Route path="crm/leads" element={<Allow permission="crm.read"><KanbanPage /></Allow>} />
+        <Route path="crm/opportunities" element={<Allow permission="crm.read"><OpportunitiesPage /></Allow>} />
+        <Route path="crm/activities" element={<Allow permission="crm.read"><ActivitiesPage /></Allow>} />
+        <Route path="crm/kanban" element={<Allow permission="crm.read"><KanbanPage /></Allow>} />
+        <Route path="inventory/products" element={<Allow permission="inventory.read"><ProductsPage /></Allow>} />
+        <Route path="inventory/products/:id" element={<Allow permission="inventory.read"><ProductDetailPage /></Allow>} />
+        <Route path="inventory/categories" element={<Allow permission="inventory.read"><CategoriesPage /></Allow>} />
+        <Route path="inventory/brands" element={<Allow permission="inventory.read"><SimpleCatalogPage title="Brands" kind="brands" /></Allow>} />
+        <Route path="inventory/units" element={<Allow permission="inventory.read"><SimpleCatalogPage title="Units" kind="units" /></Allow>} />
+        <Route path="inventory/warehouses" element={<Allow permission="inventory.read"><SimpleCatalogPage title="Warehouses" kind="warehouses" /></Allow>} />
+        <Route path="inventory/stock" element={<Allow permission="inventory.read"><StockPage /></Allow>} />
+        <Route path="inventory/movements" element={<Allow permission="inventory.read"><MovementsPage /></Allow>} />
+        <Route path="billing" element={<Allow permission="billing.read"><BillingHomePage /></Allow>} />
+        <Route path="billing/quotations" element={<Allow permission="billing.read"><QuotationsPage /></Allow>} />
+        <Route path="billing/quotations/new" element={<Allow permission="billing.read"><QuotationEditorPage /></Allow>} />
+        <Route path="billing/quotations/:id/edit" element={<Allow permission="billing.read"><QuotationEditorPage /></Allow>} />
+        <Route path="billing/quotations/:id" element={<Allow permission="billing.read"><QuotationDetailPage /></Allow>} />
+        <Route path="billing/orders" element={<Allow permission="billing.read"><SalesOrdersPage /></Allow>} />
+        <Route path="billing/orders/new" element={<Allow permission="billing.read"><SalesOrderEditorPage /></Allow>} />
+        <Route path="billing/orders/:id/edit" element={<Allow permission="billing.read"><SalesOrderEditorPage /></Allow>} />
+        <Route path="billing/orders/:id" element={<Allow permission="billing.read"><SalesOrderDetailPage /></Allow>} />
+        <Route path="billing/invoices" element={<Allow permission="billing.read"><InvoicesPage /></Allow>} />
+        <Route path="billing/invoices/new" element={<Allow permission="billing.read"><InvoiceEditorPage /></Allow>} />
+        <Route path="billing/invoices/:id/edit" element={<Allow permission="billing.read"><InvoiceEditorPage /></Allow>} />
+        <Route path="billing/invoices/:id" element={<Allow permission="billing.read"><InvoiceDetailPage /></Allow>} />
+        <Route path="billing/payments" element={<Allow permission="billing.read"><PaymentsPage /></Allow>} />
+        <Route path="billing/credit-notes" element={<Allow permission="billing.read"><DocumentPage title="Credit notes" path="/billing/credit-notes" searchCustomers /></Allow>} />
+        <Route path="billing/settings" element={<Allow permission="settings.write"><BillingSettingsPage /></Allow>} />
+        <Route path="purchasing" element={<Allow permission="purchasing.read"><PurchasingPage /></Allow>} />
+        <Route path="expenses" element={<Allow permission="expenses.read"><ExpensesPage /></Allow>} />
+        <Route path="reports" element={<Allow permission="reports.read"><ReportsPage /></Allow>} />
+        <Route path="settings/organization" element={<Allow permission="settings.write"><OrganizationSettingsPage /></Allow>} />
+        <Route path="settings/users" element={<Allow permission="access.manage"><UsersPage /></Allow>} />
+        <Route path="settings/roles" element={<Allow permission="access.manage"><RolesPage /></Allow>} />
       </Route>
     </Routes>
   )

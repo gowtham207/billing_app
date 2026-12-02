@@ -38,6 +38,9 @@ export type MeResponse = {
   organizations: Membership[]
   roles: string[]
   permissions: string[]
+  modules?: string[]
+  theme?: 'light' | 'dark'
+  brand_color?: string
 }
 
 export type Address = {
@@ -91,6 +94,7 @@ export type Lead = {
   status_id: string | null
   estimated_value: string | null
   assigned_to: string | null
+  converted_customer_id: string | null
   created_at: string
 }
 
@@ -99,6 +103,7 @@ export type Opportunity = {
   opportunity_code: string
   title: string
   customer_id: string | null
+  lead_id: string | null
   stage_id: string | null
   expected_value: string
   probability: string | null
@@ -116,6 +121,7 @@ export type Activity = {
   due_at: string | null
   completed_at: string | null
   assigned_to: string | null
+  created_by: string | null
   created_at: string
 }
 

@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.v1.mount import mount_collection, mount_item
-from app.core.deps import Context, get_db, require_org, require_write
+from app.core.deps import Context, get_db, module_access, require_org, require_write
 from app.models import (
     BillingSettings,
     CreditNote,
@@ -80,7 +80,7 @@ from app.services.documents import (
 from app.services.pdf import build_invoice_pdf, build_pdf
 from app.services.reports import customer_ledger, not_cancelled
 
-router = APIRouter(prefix="/billing")
+router = APIRouter(prefix="/billing", dependencies=[Depends(module_access("billing.read", "billing.write", "billing"))])
 P = "billing.write"
 
 mount_collection(router, name="sequences", path="/sequences", model=DocumentSequence, read=DocumentSequenceRead, create=DocumentSequenceCreate, tag="Billing - Settings & Masters", permission="settings.write")
@@ -400,14 +400,14 @@ def refund(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(
 @router.get("/customers/{customer_id}/outstanding", tags=["Billing - Invoices & Payments"])
 def customer_outstanding(customer_id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     get_scoped(db, Customer, customer_id, ctx.organization_id)
-    total = db.scalar(
-        select(func.coalesce(func.sum(SalesInvoice.balance_due), 0)).where(
+    outstanding, billed = db.execute(
+        select(func.coalesce(func.sum(SalesInvoice.balance_due), 0), func.coalesce(func.sum(SalesInvoice.grand_total), 0)).where(
             SalesInvoice.organization_id == ctx.organization_id,
             SalesInvoice.customer_id == customer_id,
             not_cancelled(ctx.organization_id),
         )
-    )
-    return {"customer_id": customer_id, "outstanding": total}
+    ).one()
+    return {"customer_id": customer_id, "outstanding": outstanding, "billed": billed}
 
 
 @router.get("/customers/{customer_id}/ledger", tags=["Billing - Invoices & Payments"])

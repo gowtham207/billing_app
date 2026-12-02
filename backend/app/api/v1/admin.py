@@ -2,6 +2,7 @@ import secrets
 import uuid
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, EmailStr, Field
@@ -159,6 +160,54 @@ def update_organization(id: uuid.UUID, body: OrganizationUpdate, db: Session = D
     db.flush()
     db.refresh(organization)
     return organization
+
+
+class WorkspaceBody(BaseModel):
+    theme: Literal["light", "dark"] | None = None
+    brand_color: str | None = None
+    website: str | None = None
+    tax_registration_no: str | None = None
+    default_currency: str | None = None
+    timezone: str | None = None
+    tax_inclusive_pricing: bool | None = None
+    allow_partial_payment: bool | None = None
+    default_payment_terms_days: int | None = Field(default=None, ge=0, le=3650)
+    default_due_days: int | None = Field(default=None, ge=0, le=3650)
+    features: dict[str, bool] | None = None
+
+
+def _workspace_payload(db: Session, organization: Organization) -> dict:
+    from app.services.workspace import appearance, billing_defaults, features
+
+    set_organization(db, organization.id)
+    return {
+        **appearance(db, organization.id),
+        **billing_defaults(db, organization),
+        "features": features(db, organization.id),
+    }
+
+
+@router.get("/organizations/{id}/workspace")
+def get_workspace(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_admin)):
+    return _workspace_payload(db, _organization(db, id))
+
+
+@router.put("/organizations/{id}/workspace")
+def update_workspace(id: uuid.UUID, body: WorkspaceBody, db: Session = Depends(get_db), ctx: Context = Depends(require_admin)):
+    from app.services.workspace import save_appearance, save_billing_defaults, set_feature
+
+    organization = _organization(db, id)
+    set_organization(db, id)
+    data = body.model_dump(exclude_unset=True)
+    feature_map = data.pop("features", None)
+    theme = data.pop("theme", None)
+    brand_color = data.pop("brand_color", None)
+    if theme is not None or brand_color is not None:
+        save_appearance(db, id, theme, brand_color)
+    save_billing_defaults(db, organization, data)
+    for key, enabled in (feature_map or {}).items():
+        set_feature(db, id, key, bool(enabled))
+    return _workspace_payload(db, organization)
 
 
 @router.post("/organizations/{id}/activate", response_model=OrganizationRead)

@@ -53,8 +53,9 @@ export async function saveCustomer(form: CustomerForm, editingId?: string) {
     is_active: form.is_active,
   }
   const customer = editingId ? await customerService.update(editingId, body) : await customerService.create(body)
-  if (form.line1) await customerService.addAddress(customer.id, addressBody(customer.id, 'billing', form.line1, form))
-  if (form.shipping_line1) await customerService.addAddress(customer.id, addressBody(customer.id, 'shipping', form.shipping_line1, form))
+  const saved = form.line1 || form.shipping_line1 ? await customerService.addresses(customer.id) : []
+  if (form.line1) await saveTypedAddress(customer.id, 'billing', form.line1, form, saved)
+  if (form.shipping_line1) await saveTypedAddress(customer.id, 'shipping', form.shipping_line1, form, saved)
   const note = [form.notes, form.pan && `PAN: ${form.pan}`, form.alternate_phone && `Alternate phone: ${form.alternate_phone}`, form.district && `District: ${form.district}`].filter(Boolean).join('\n')
   if (note) await customerService.addNote(customer.id, note)
   return customer
@@ -62,6 +63,13 @@ export async function saveCustomer(form: CustomerForm, editingId?: string) {
 
 function addressBody(customerId: string, addressType: string, line1: string, form: CustomerForm) {
   return { customer_id: customerId, address_type: addressType, line1, city: form.city || null, state_region: form.state_region || null, postal_code: form.postal_code || null, country_code: 'IN' }
+}
+
+async function saveTypedAddress(customerId: string, addressType: string, line1: string, form: CustomerForm, saved: { id: string; address_type: string }[]) {
+  const body = addressBody(customerId, addressType, line1, form)
+  const existing = saved.find((item) => item.address_type === addressType)
+  if (existing) await customerService.updateAddress(customerId, existing.id, body)
+  else await customerService.addAddress(customerId, body)
 }
 
 export function CustomerFormFields({ form, onChange, onSubmit, pending, submitLabel }: {

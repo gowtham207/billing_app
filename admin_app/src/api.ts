@@ -73,6 +73,40 @@ export type User = {
   created_at: string
 }
 
+export type WorkspaceFeature = {
+  key: string
+  name: string
+  enabled: boolean
+}
+
+export type WorkspaceSettings = {
+  theme: 'light' | 'dark'
+  brand_color: string
+  website: string | null
+  tax_registration_no: string | null
+  default_currency: string
+  timezone: string
+  tax_inclusive_pricing: boolean
+  allow_partial_payment: boolean
+  default_payment_terms_days: number
+  default_due_days: number
+  features: WorkspaceFeature[]
+}
+
+export type WorkspaceUpdate = {
+  theme?: 'light' | 'dark'
+  brand_color?: string
+  website?: string
+  tax_registration_no?: string
+  default_currency?: string
+  timezone?: string
+  tax_inclusive_pricing?: boolean
+  allow_partial_payment?: boolean
+  default_payment_terms_days?: number
+  default_due_days?: number
+  features?: Record<string, boolean>
+}
+
 export type Organization = {
   id: string
   code: string
@@ -150,6 +184,8 @@ export const adminApi = {
   organizations: (q = '') => api.get<Page<Organization>>('/admin/organizations', { params: { q, page_size: 100 } }).then((response) => response.data),
   createOrganization: (body: Record<string, string>) => api.post<Organization>('/admin/organizations', body).then((response) => response.data),
   updateOrganization: (id: string, body: Record<string, string>) => api.put<Organization>(`/admin/organizations/${id}`, body).then((response) => response.data),
+  workspace: (id: string) => api.get<WorkspaceSettings>(`/admin/organizations/${id}/workspace`).then((response) => response.data),
+  updateWorkspace: (id: string, body: WorkspaceUpdate) => api.put<WorkspaceSettings>(`/admin/organizations/${id}/workspace`, body).then((response) => response.data),
   activateOrganization: (id: string) => api.post(`/admin/organizations/${id}/activate`),
   deactivateOrganization: (id: string) => api.post(`/admin/organizations/${id}/deactivate`),
   deleteOrganization: (id: string) => api.delete(`/admin/organizations/${id}`),

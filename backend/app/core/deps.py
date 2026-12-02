@@ -46,7 +46,27 @@ def require_write(ctx: Context, permission: str | None) -> None:
         return
     if ctx.is_platform_admin or "owner" in ctx.role_keys or permission in ctx.permissions:
         return
+    if permission.endswith(".read") and f"{permission[:-5]}write" in ctx.permissions:
+        return
     raise HTTPException(status_code=403, detail=f"Missing permission: {permission}")
+
+
+def module_access(read: str, write: str | None = None, feature: str | None = None):
+    from fastapi import Request
+
+    def guard(request: Request, db: Session = Depends(get_db), ctx: Context = Depends(require_org)) -> None:
+        permission = read if request.method in {"GET", "HEAD", "OPTIONS"} else (write or read)
+        require_write(ctx, permission)
+        if feature and not _feature_enabled(db, ctx.organization_id, feature):
+            raise HTTPException(status_code=403, detail="This feature is turned off for the organization")
+
+    return guard
+
+
+def _feature_enabled(db: Session, organization_id, feature: str) -> bool:
+    from app.services.workspace import features
+
+    return any(item["key"] == feature and item["enabled"] for item in features(db, organization_id))
 
 
 def _memberships(db: Session, user_id: uuid.UUID):

@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { Eye, EyeOff, X } from 'lucide-react'
 import { createContext, useContext, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 
 const ToastContext = createContext<(message: string, tone?: 'ok' | 'error') => void>(() => undefined)
@@ -34,11 +34,20 @@ export function Button({ variant = 'primary', className = '', ...props }: Button
   return <button className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]} ${className}`} {...props} />
 }
 
-export function Field({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+export function Field({ label, type, className = '', ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+  const [visible, setVisible] = useState(false)
+  const password = type === 'password'
   return (
     <label className="block text-sm">
       <span className="mb-1 block text-muted">{label}</span>
-      <input className="control w-full px-3 py-2" {...props} />
+      <span className="relative block">
+        <input className={`control w-full px-3 py-2 ${password ? 'pr-10' : ''} ${className}`} type={password && visible ? 'text' : type} {...props} />
+        {password ? (
+          <button type="button" className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted hover:text-ink" aria-label={visible ? 'Hide password' : 'Show password'} onMouseDown={(event) => event.preventDefault()} onClick={() => setVisible((current) => !current)}>
+            {visible ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+        ) : null}
+      </span>
     </label>
   )
 }

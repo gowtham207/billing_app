@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, ConfirmDialog, DataTable, Field, Modal, PageHeader, SelectField, StatusBadge, TextArea, useToast } from '@/components/common/ui'
 import { useSession } from '@/hooks/session'
+import { ACCESS_MODULES } from '@/utils/permissions'
 import { accessService, reportService } from '@/services/dashboard.service'
 import { api, apiError } from '@/services/api'
 import { documentService, invoiceService, paymentService } from '@/services/billing.service'
@@ -34,19 +35,25 @@ function textStatus(row: Record<string, unknown>) {
   return ''
 }
 
-export function DocumentPage({ title, path, createPath, action }: { title: string; path: string; createPath?: string; action?: string }) {
+export function DocumentPage({ title, path, createPath, action, searchCustomers = false }: { title: string; path: string; createPath?: string; action?: string; searchCustomers?: boolean }) {
   const session = useSession()
   const toast = useToast()
   const queryClient = useQueryClient()
   const query = useQuery({ queryKey: [path], queryFn: () => documentService.list(path) })
   const [customerId, setCustomerId] = useState('')
+  const [filterCustomerId, setFilterCustomerId] = useState('')
   const [description, setDescription] = useState('Item')
   const [quantity, setQuantity] = useState('1')
   const [price, setPrice] = useState('0')
-  const rows = query.data?.items ?? []
+  const rows = (query.data?.items ?? []).filter((row) => !filterCustomerId || row.customer_id === filterCustomerId)
   return (
     <div>
       <PageHeader title={title} />
+      {searchCustomers ? (
+        <div className="mb-3 max-w-xs">
+          <CustomerSelect value={filterCustomerId} onChange={setFilterCustomerId} allowEmpty emptyLabel="All customers" placeholder="Search customers" />
+        </div>
+      ) : null}
       {createPath ? (
         <form className="mb-4 grid gap-2 panel p-4 md:grid-cols-5" onSubmit={async (event) => {
           event.preventDefault()
@@ -93,6 +100,7 @@ export function PaymentsPage() {
   const invoices = useQuery({ queryKey: ['invoices-for-payment'], queryFn: () => invoiceService.list(1, 100) })
   const statuses = useQuery({ queryKey: ['statuses'], queryFn: crmService.statuses })
   const [customerId, setCustomerId] = useState('')
+  const [filterCustomerId, setFilterCustomerId] = useState('')
   const [invoiceId, setInvoiceId] = useState('')
   const [amount, setAmount] = useState('')
   const cancelledIds = new Set((statuses.data?.items ?? []).filter((status) => status.status_key === 'cancelled' || status.status_key === 'canceled').map((status) => status.id))
@@ -158,8 +166,11 @@ export function PaymentsPage() {
           }}
         />
       </Modal>
+      <div className="mb-3 max-w-xs">
+        <CustomerSelect value={filterCustomerId} onChange={setFilterCustomerId} allowEmpty emptyLabel="All customers" placeholder="Search customers" />
+      </div>
       <DataTable
-        rows={query.data?.items ?? []}
+        rows={(query.data?.items ?? []).filter((payment) => !filterCustomerId || payment.customer_id === filterCustomerId)}
         empty="No payments yet."
         rowKey={(payment) => payment.id}
         columns={[
@@ -502,41 +513,74 @@ export function OrganizationSettingsPage() {
   )
 }
 
+function roleKey(name: string) {
+  return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'role'
+}
+
 export function UsersPage() {
   const toast = useToast()
   const queryClient = useQueryClient()
   const members = useQuery({ queryKey: ['members'], queryFn: accessService.members })
-  const [email, setEmail] = useState('')
+  const roles = useQuery({ queryKey: ['roles'], queryFn: accessService.roles })
+  const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [roleId, setRoleId] = useState('')
+  const assignable = (roles.data?.items ?? []).filter((role) => role.role_key !== 'owner')
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['members'] })
   return (
     <div>
-      <PageHeader title="Users" />
-      <form className="mb-4 flex flex-wrap gap-2" onSubmit={async (event) => {
-        event.preventDefault()
-        try {
-          await accessService.invite(email, name)
-          setEmail('')
-          setName('')
-          queryClient.invalidateQueries({ queryKey: ['members'] })
-        } catch (error) {
-          toast(apiError(error), 'error')
-        }
-      }}>
-        <Field label="Name" value={name} onChange={(event) => setName(event.target.value)} />
-        <Field label="Email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
-        <Button className="self-end" type="submit">Invite user</Button>
-      </form>
+      <PageHeader title="Users" subtitle="A user’s role decides which modules they can open.">
+        <Button onClick={() => { setName(''); setEmail(''); setRoleId(assignable[0]?.id ?? ''); setOpen(true) }}>Add user</Button>
+      </PageHeader>
       <DataTable
         rows={members.data?.items ?? []}
-        empty="No users yet."
+        empty={members.isLoading ? 'Loading users…' : 'No users yet.'}
         rowKey={(member) => member.id}
         columns={[
-          { key: 'user_id', label: 'User', render: (member) => member.user_id },
-          { key: 'joined_at', label: 'Joined', render: (member) => member.joined_at || '—' },
+          { key: 'name', label: 'Name', render: (member) => member.full_name },
+          { key: 'email', label: 'Email', render: (member) => member.email },
+          { key: 'role', label: 'Role', render: (member) => member.roles.some((role) => role.role_key === 'owner') ? 'Owner' : (
+            <select className="control px-2 py-1 text-sm" value={member.roles[0]?.id ?? ''} onChange={async (event) => {
+              try {
+                await accessService.setRoles(member.id, event.target.value ? [event.target.value] : [])
+                toast('Role updated')
+                refresh()
+              } catch (error) {
+                toast(apiError(error), 'error')
+              }
+            }}>
+              <option value="">No access</option>
+              {assignable.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+            </select>
+          ) },
           { key: 'member_status', label: 'Status', render: (member) => <StatusBadge value={member.member_status} /> },
-          { key: 'action', label: '', render: (member) => <Button variant="secondary" onClick={() => accessService.setStatus(member.id, member.member_status === 'active' ? 'disabled' : 'active').then(() => queryClient.invalidateQueries({ queryKey: ['members'] })).catch((error) => toast(apiError(error), 'error'))}>{member.member_status === 'active' ? 'Disable' : 'Activate'}</Button> },
+          { key: 'action', label: '', render: (member) => member.roles.some((role) => role.role_key === 'owner') ? null : <Button variant="secondary" onClick={() => accessService.setStatus(member.id, member.member_status === 'active' ? 'disabled' : 'active').then(refresh).catch((error) => toast(apiError(error), 'error'))}>{member.member_status === 'active' ? 'Disable' : 'Activate'}</Button> },
         ]}
       />
+      <Modal title="Add user" open={open} onClose={() => setOpen(false)}>
+        <form className="grid gap-3" onSubmit={async (event) => {
+          event.preventDefault()
+          if (!roleId) return toast('Create a role before adding a user', 'error')
+          try {
+            const created = await accessService.invite(email, name, roleId)
+            setOpen(false)
+            toast(created.temporary_password ? `User added. Temporary password: ${created.temporary_password}` : 'User added')
+            refresh()
+          } catch (error) {
+            toast(apiError(error), 'error')
+          }
+        }}>
+          <Field label="Name" value={name} onChange={(event) => setName(event.target.value)} required />
+          <Field label="Email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+          <SelectField label="Role" value={roleId} onChange={(event) => setRoleId(event.target.value)} required>
+            <option value="">Choose a role</option>
+            {assignable.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+          </SelectField>
+          {assignable.length === 0 ? <p className="text-sm text-muted">Create a role first, then choose the modules that role can open.</p> : <p className="text-sm text-muted">The role can allow CRM only, or CRM together with billing and inventory.</p>}
+          <div className="flex justify-end"><Button type="submit">Add user</Button></div>
+        </form>
+      </Modal>
     </div>
   )
 }
@@ -549,59 +593,81 @@ export function RolesPage() {
   const [selected, setSelected] = useState('')
   const assigned = useQuery({ queryKey: ['role-permissions', selected], enabled: Boolean(selected), queryFn: () => accessService.rolePermissions(selected) })
   const [name, setName] = useState('')
-  const [key, setKey] = useState('')
+  const role = (roles.data?.items ?? []).find((item) => item.id === selected)
+  const locked = role?.role_key === 'owner'
   const ids = new Set(assigned.data?.permission_ids ?? [])
+  const permissionId = (key: string) => permissions.data?.find((item) => item.permission_key === key)?.id
+  const moduleOn = (keys: readonly string[]) => keys.every((key) => {
+    const id = permissionId(key)
+    return Boolean(id && ids.has(id))
+  })
+  const toggleModule = async (keys: readonly string[], enabled: boolean) => {
+    if (!selected || locked) return
+    const managed = new Set<string>(ACCESS_MODULES.flatMap((item) => [...item.permissions]))
+    const next = new Set((assigned.data?.permission_ids ?? []).filter((id) => {
+      const key = permissions.data?.find((item) => item.id === id)?.permission_key
+      return key ? !managed.has(key) : true
+    }))
+    for (const item of ACCESS_MODULES) {
+      const turnOn = item.permissions === keys ? enabled : moduleOn(item.permissions)
+      if (!turnOn) continue
+      for (const key of item.permissions) {
+        const id = permissionId(key)
+        if (id) next.add(id)
+      }
+    }
+    try {
+      await accessService.setRolePermissions(selected, [...next])
+      queryClient.invalidateQueries({ queryKey: ['role-permissions', selected] })
+    } catch (error) {
+      toast(apiError(error), 'error')
+    }
+  }
   return (
     <div className="space-y-4">
-      <PageHeader title="Roles" />
+      <PageHeader title="Roles" subtitle="Turn modules on for a role. A user with that role can open only those modules." />
       <form className="flex flex-wrap gap-2" onSubmit={async (event) => {
         event.preventDefault()
         try {
-          await accessService.createRole({ name, role_key: key })
+          const created = await accessService.createRole({ name, role_key: roleKey(name) })
           setName('')
-          setKey('')
+          setSelected(created.id)
           queryClient.invalidateQueries({ queryKey: ['roles'] })
+          toast('Role created. Choose the modules it can open.')
         } catch (error) {
           toast(apiError(error), 'error')
         }
       }}>
-        <Field label="Role name" value={name} onChange={(event) => setName(event.target.value)} required />
-        <Field label="Role key" value={key} onChange={(event) => setKey(event.target.value)} required />
+        <Field label="Role name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Sales, Store, Accounts…" required />
         <Button className="self-end" type="submit">Add role</Button>
       </form>
       <DataTable
         rows={roles.data?.items ?? []}
         empty="No roles yet."
-        rowKey={(role) => role.id}
+        rowKey={(item) => item.id}
         columns={[
-          { key: 'name', label: 'Role', render: (role) => <button className="font-medium text-brand" onClick={() => setSelected(role.id)}>{role.name}</button> },
-          { key: 'role_key', label: 'Key', render: (role) => role.role_key },
-          { key: 'description', label: 'Description', render: (role) => role.description || '—' },
-          { key: 'is_system', label: 'Type', render: (role) => <StatusBadge value={role.is_system ? 'System' : 'Custom'} /> },
+          { key: 'name', label: 'Role', render: (item) => <button type="button" className="font-medium text-brand" onClick={() => setSelected(item.id)}>{item.name}</button> },
+          { key: 'is_system', label: 'Type', render: (item) => <StatusBadge value={item.is_system ? 'System' : 'Custom'} /> },
+          { key: 'action', label: '', render: (item) => item.is_system ? null : <Button variant="ghost" onClick={() => accessService.deleteRole(item.id).then(() => { if (selected === item.id) setSelected(''); queryClient.invalidateQueries({ queryKey: ['roles'] }) }).catch((error) => toast(apiError(error), 'error'))}>Delete</Button> },
         ]}
       />
-      <PageHeader title="Permissions" subtitle={selected ? 'Assigned permissions for the selected role.' : 'Select a role to edit its permissions.'} />
-      <DataTable
-        rows={selected ? (permissions.data ?? []) : []}
-        empty={selected ? 'No permissions are defined.' : 'Select a role from the table above.'}
-        rowKey={(permission) => permission.id}
-        columns={[
-          { key: 'assigned', label: 'Assigned', render: (permission) => <input type="checkbox" checked={ids.has(permission.id)} onChange={async (event) => {
-            const next = new Set(ids)
-            if (event.target.checked) next.add(permission.id)
-            else next.delete(permission.id)
-            try {
-              await accessService.setRolePermissions(selected, [...next])
-              queryClient.invalidateQueries({ queryKey: ['role-permissions', selected] })
-            } catch (error) {
-              toast(apiError(error), 'error')
-            }
-          }} /> },
-          { key: 'module_key', label: 'Module', render: (permission) => permission.module_key },
-          { key: 'permission_key', label: 'Permission', render: (permission) => permission.permission_key },
-          { key: 'description', label: 'Description', render: (permission) => permission.description || '—' },
-        ]}
-      />
+      {role ? (
+        <section className="panel p-4">
+          <h2 className="font-semibold">{role.name}</h2>
+          <p className="mt-1 text-sm text-muted">{locked ? 'The owner can open every module.' : 'Choose every module this role should open. For example, CRM only, or CRM, billing, and inventory.'}</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {ACCESS_MODULES.map((item) => (
+              <label key={item.key} className="flex items-start gap-3 rounded-lg border border-line p-3 text-sm">
+                <input type="checkbox" className="mt-1 size-4 accent-brand" checked={locked || moduleOn(item.permissions)} disabled={locked} onChange={(event) => void toggleModule(item.permissions, event.target.checked)} />
+                <span>
+                  <span className="block font-medium">{item.label}</span>
+                  <span className="block text-xs text-muted">{item.detail}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </section>
+      ) : <p className="text-sm text-muted">Select a role to choose its modules.</p>}
     </div>
   )
 }

@@ -1,13 +1,56 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.deps import Context, get_db, require_org
+from app.core.deps import Context, get_db, require_org, require_write
 from app.models import AuditLog, Customer, Lead, Payment, Product, SalesInvoice, StatusHistory
 from app.schemas.generated import PaymentRead, SalesInvoiceRead
 from app.services.reports import expense_rows, grouped_chart, low_stock, money_float, not_cancelled, overview, profit_loss, purchase_rows, sales_rows, top_customers, top_products
 
-router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
+_FEATURE = {
+    "billing.read": "billing",
+    "crm.read": "crm",
+    "inventory.read": "inventory",
+    "purchasing.read": "purchasing",
+    "expenses.read": "expenses",
+    "reports.read": "analytics",
+}
+
+
+def _dashboard_guard(request: Request, db: Session = Depends(get_db), ctx: Context = Depends(require_org)) -> None:
+    name = request.url.path.rstrip("/").split("/")[-1]
+    permission = _DASHBOARD_READ.get(name, "reports.read")
+    require_write(ctx, permission)
+    from app.core.deps import _feature_enabled
+
+    feature = _FEATURE.get(permission)
+    if feature and ctx.organization_id and not _feature_enabled(db, ctx.organization_id, feature):
+        raise HTTPException(status_code=403, detail="This feature is turned off for the organization")
+
+
+router = APIRouter(prefix="/dashboard", tags=["Dashboard"], dependencies=[Depends(_dashboard_guard)])
+
+_DASHBOARD_READ = {
+    "overview": "billing.read",
+    "sales-summary": "billing.read",
+    "revenue-summary": "billing.read",
+    "profit-summary": "reports.read",
+    "expense-summary": "expenses.read",
+    "customer-summary": "crm.read",
+    "lead-summary": "crm.read",
+    "inventory-summary": "inventory.read",
+    "low-stock": "inventory.read",
+    "top-selling-products": "billing.read",
+    "top-customers": "billing.read",
+    "recent-invoices": "billing.read",
+    "recent-payments": "billing.read",
+    "outstanding-payments": "billing.read",
+    "sales-chart": "billing.read",
+    "purchase-summary": "purchasing.read",
+    "purchase-chart": "purchasing.read",
+    "cash-flow": "billing.read",
+    "activity-feed": "crm.read",
+}
 
 
 def _dump(model, rows):
@@ -83,7 +126,10 @@ def highest_customers(db: Session = Depends(get_db), ctx: Context = Depends(requ
 @router.get("/recent-invoices")
 def recent_invoices(db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     rows = db.scalars(
-        select(SalesInvoice).where(SalesInvoice.organization_id == ctx.organization_id).order_by(SalesInvoice.created_at.desc()).limit(10)
+        select(SalesInvoice)
+        .where(SalesInvoice.organization_id == ctx.organization_id, not_cancelled(ctx.organization_id))
+        .order_by(SalesInvoice.created_at.desc())
+        .limit(10)
     ).all()
     return _dump(SalesInvoiceRead, rows)
 

@@ -1,0 +1,39 @@
+# Local environment configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.local
+
+# Python environments, bytecode, and caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Node dependencies, builds, and coverage
+node_modules/
+dist/
+dist-ssr/
+coverage/
+
+# Application data and AWS SAM build output
+/backend/uploads/
+/.aws-sam/
+
+# Logs
+logs/
+*.log
+
+# Editor and OS files
+/.vscode/*
+!/.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.sw?

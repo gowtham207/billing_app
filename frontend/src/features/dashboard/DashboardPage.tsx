@@ -1,102 +1,219 @@
-import type { ReactElement } from 'react'
+import { useState, type ReactElement } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Archive, ReceiptText, TriangleAlert, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { Card, DataTable, PageHeader, Skeleton } from '@/components/common/ui'
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { DataTable, Skeleton } from '@/components/common/ui'
+import { useSession } from '@/hooks/session'
 import { dashboardService } from '@/services/dashboard.service'
-import { formatInr } from '@/utils/money'
+import type { Invoice } from '@/types/api'
+import { formatInr, fromPaise, toPaise } from '@/utils/money'
+import './DashboardPage.css'
+
+const periods = ['Last 7 days', 'This month'] as const
+type Period = typeof periods[number]
+const chartDate = new Intl.DateTimeFormat('en-IN', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+
+function formatChartDate(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : chartDate.format(date)
+}
+
+function localDate(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function paymentStatus(invoice: Invoice, today: string) {
+  const balance = invoice.balance_due == null
+    ? toPaise(invoice.grand_total) - toPaise(invoice.amount_paid)
+    : toPaise(invoice.balance_due)
+  if (balance <= 0) return { label: 'Paid', tone: 'success' }
+  if (invoice.due_date && invoice.due_date < today) return { label: 'Overdue', tone: 'danger' }
+  return { label: 'Pending', tone: 'warning' }
+}
 
 export function DashboardPage() {
-  const overview = useQuery({ queryKey: ['overview'], queryFn: dashboardService.overview })
-  const sales = useQuery({ queryKey: ['sales-summary'], queryFn: dashboardService.sales })
-  const outstanding = useQuery({ queryKey: ['outstanding'], queryFn: dashboardService.outstanding })
-  const customers = useQuery({ queryKey: ['customer-summary'], queryFn: dashboardService.customers })
-  const inventory = useQuery({ queryKey: ['inventory-summary'], queryFn: dashboardService.inventory })
-  const chart = useQuery({ queryKey: ['sales-chart'], queryFn: dashboardService.salesChart })
-  const invoices = useQuery({ queryKey: ['recent-invoices'], queryFn: dashboardService.recentInvoices })
-  const recentCustomers = useQuery({ queryKey: ['recent-customers'], queryFn: dashboardService.recentCustomers })
-  const activities = useQuery({ queryKey: ['recent-activities'], queryFn: dashboardService.recentActivities })
-  const products = useQuery({ queryKey: ['top-products'], queryFn: dashboardService.topProducts })
-  const low = useQuery({ queryKey: ['low-stock'], queryFn: dashboardService.lowStock })
-  const loading = overview.isLoading
-  const points = (chart.data ?? []).map((row) => ({
-    label: String((row as { day?: string; period?: string }).day ?? (row as { period?: string }).period ?? ''),
-    total: Number((row as { amount?: number; total?: number }).amount ?? (row as { total?: number }).total ?? 0),
-  }))
+  const session = useSession()
+  const [period, setPeriod] = useState<Period>('This month')
+  const billing = session.can('billing.read')
+  const crm = session.can('crm.read')
+  const inventoryAccess = session.can('inventory.read')
+  const org = session.organizationId
+  const sales = useQuery({ queryKey: ['sales-summary', org], queryFn: dashboardService.sales, enabled: billing })
+  const outstanding = useQuery({ queryKey: ['outstanding', org], queryFn: dashboardService.outstanding, enabled: billing })
+  const customers = useQuery({ queryKey: ['customer-summary', org], queryFn: dashboardService.customers, enabled: crm })
+  const inventory = useQuery({ queryKey: ['inventory-summary', org], queryFn: dashboardService.inventory, enabled: inventoryAccess })
+  const chart = useQuery({ queryKey: ['sales-chart', org], queryFn: dashboardService.salesChart, enabled: billing })
+  const invoices = useQuery({ queryKey: ['recent-invoices', org], queryFn: dashboardService.recentInvoices, enabled: billing })
+  const recentCustomers = useQuery({ queryKey: ['recent-customers', org], queryFn: dashboardService.recentCustomers, enabled: crm })
+  const activities = useQuery({ queryKey: ['recent-activities', org], queryFn: dashboardService.recentActivities, enabled: crm })
+  const products = useQuery({ queryKey: ['top-products', org], queryFn: dashboardService.topProducts, enabled: billing })
+
+  const now = new Date()
+  const today = localDate(now)
+  const start = period === 'This month'
+    ? new Date(now.getFullYear(), now.getMonth(), 1)
+    : new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6)
+  const from = localDate(start)
+  let cumulative = 0
+  const points = (chart.data ?? [])
+    .map((row) => 'day' in row ? { date: row.day, total: Number(row.amount) } : { date: row.period, total: Number(row.total) })
+    .filter(({ date }) => date >= from && date <= today)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((point) => ({ ...point, cumulative: cumulative += point.total }))
+  const peak = points.reduce((max, point) => Math.max(max, point.total), 0)
+  const total = sales.data?.total
+  const due = outstanding.data?.outstanding
+  const pending = outstanding.data?.count
+  const collected = total != null && due != null ? toPaise(total) - toPaise(due) : undefined
+  const invoiceCount = sales.data?.count
+  const lowStock = inventory.data?.low_stock
+  const customerNames = new Map(recentCustomers.data?.map((customer) => [customer.id, customer.display_name]))
+  const recentBilled = new Map<string, number>()
+  for (const invoice of invoices.data ?? []) {
+    recentBilled.set(invoice.customer_id, (recentBilled.get(invoice.customer_id) ?? 0) + toPaise(invoice.grand_total))
+  }
 
   return (
-    <div>
-      <PageHeader title="Dashboard" subtitle="Sales, collections, customers, and stock for the selected organization." />
-      {loading ? <Skeleton /> : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <Metric label="Total sales" value={formatInr(sales.data?.total ?? overview.data?.revenue ?? 0)} to="/billing" />
-          <Metric label="Total invoices" value={String(sales.data?.count ?? 0)} to="/billing/invoices" />
-          <Metric label="Pending payments" value={formatInr(outstanding.data?.outstanding ?? overview.data?.outstanding ?? 0)} to="/billing/payments" tone="warning" />
-          <Metric label="Total customers" value={String(customers.data?.customers ?? overview.data?.customers ?? 0)} to="/crm/customers" />
-          <Metric label="Total products" value={String(inventory.data?.products ?? overview.data?.products ?? 0)} to="/inventory/products" />
-          <Metric label="Low stock products" value={String(inventory.data?.low_stock ?? low.data?.length ?? 0)} to="/inventory/stock" tone="warning" />
+    <div className="dashboard">
+      <div className="dashboard-heading">
+        <div>
+          <h1 className="page-title">Dashboard</h1>
+          <p>Sales, collections, customers, and stock for the selected organization.</p>
         </div>
-      )}
-      <div className="mt-4 grid gap-4 xl:grid-cols-2">
-        <Card>
-          <h2 className="mb-3 font-medium">Monthly revenue</h2>
-          <ChartFrame empty={points.length === 0} emptyLabel="No revenue recorded yet">
-            <BarChart data={points}><CartesianGrid strokeDasharray="3 3" stroke="var(--line)" /><XAxis dataKey="label" tick={axisTick} /><YAxis tick={axisTick} /><Tooltip contentStyle={tooltipStyle} /><Bar dataKey="total" fill="var(--brand)" radius={4} /></BarChart>
-          </ChartFrame>
-        </Card>
-        <Card>
-          <h2 className="mb-3 font-medium">Sales trend</h2>
-          <ChartFrame empty={points.length === 0} emptyLabel="No sales trend yet">
-            <LineChart data={points}><CartesianGrid strokeDasharray="3 3" stroke="var(--line)" /><XAxis dataKey="label" tick={axisTick} /><YAxis tick={axisTick} /><Tooltip contentStyle={tooltipStyle} /><Line dataKey="total" stroke="var(--cyan)" strokeWidth={2} dot={false} /></LineChart>
-          </ChartFrame>
-        </Card>
+        {billing ? (
+          <div className="dashboard-period" role="group" aria-label="Chart date range">
+            {periods.map((option) => <button key={option} type="button" aria-pressed={option === period} onClick={() => setPeriod(option)}>{option}</button>)}
+          </div>
+        ) : null}
       </div>
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Card>
-          <h2 className="mb-2 font-medium">Recent invoices</h2>
-          <SimpleList rows={(invoices.data ?? []).map((invoice) => ({ label: `${invoice.invoice_no} · ${formatInr(invoice.grand_total)}`, to: `/billing/invoices/${invoice.id}` }))} empty="No invoices yet" />
-        </Card>
-        <Card>
-          <h2 className="mb-2 font-medium">Recent customers</h2>
-          <SimpleList rows={(recentCustomers.data ?? []).map((customer) => ({ label: customer.display_name, to: `/crm/customers/${customer.id}` }))} empty="No customers yet" />
-        </Card>
-        <Card>
-          <h2 className="mb-2 font-medium">Recent activities</h2>
-          <SimpleList rows={(activities.data ?? []).map((activity) => ({ label: activity.subject, to: '/crm/activities' }))} empty="No activities yet" />
-        </Card>
-        <Card>
-          <h2 className="mb-2 font-medium">Top-selling products</h2>
-          <SimpleList rows={(products.data ?? []).map((row) => ({ label: String(row.name ?? row.product_name ?? row.sku ?? 'Product'), to: typeof row.product_id === 'string' ? `/inventory/products/${row.product_id}` : typeof row.id === 'string' ? `/inventory/products/${row.id}` : '/inventory/products' }))} empty="No posted sales yet" />
-        </Card>
-      </div>
+
+      {billing ? <div className="dashboard-metrics">
+        <Metric label="Total sales" value={total == null ? '—' : formatInr(total)} to="/billing"
+          detail={collected == null ? undefined : `${formatInr(fromPaise(collected))} collected${total ? ` · ${(collected / toPaise(total) * 100).toFixed(1)}% settled` : ''}`} />
+        <Metric label="Pending payments" value={due == null ? '—' : formatInr(due)} to="/billing/payments"
+          indicator={pending ? <span className="status status-warning">Due</span> : undefined}
+          detail={pending == null ? undefined : pending === 1 ? '1 invoice awaiting customer payment' : `${pending} invoices awaiting customer payment`} tone="warning" />
+        <Metric label="Total bills" value={invoiceCount} to="/billing/invoices" indicator={<ReceiptText size={16} />}
+          detail={invoiceCount == null || pending == null ? undefined : `${invoiceCount - pending} settled · ${pending} pending`} />
+      </div> : null}
+
+      {crm || inventoryAccess ? <div className="dashboard-metrics">
+        {crm ? <Metric compact label="Total customers" value={customers.data?.customers} to="/crm/customers" indicator={<Users size={17} />} /> : null}
+        {inventoryAccess ? <>
+          <Metric compact label="Total products" value={inventory.data?.products} to="/inventory/products" indicator={<Archive size={17} />} />
+          <Metric compact label="Low stock products" value={lowStock} to="/inventory/stock" indicator={<TriangleAlert size={17} />}
+            tone={lowStock ? 'warning' : undefined} detail={lowStock ? 'Reorder needed' : undefined} />
+        </> : null}
+      </div> : null}
+
+      {billing ? <div className="dashboard-pair">
+        <section className="panel dashboard-chart">
+          <div className="dashboard-panel-heading">
+            <div><h2>{period === 'This month' ? 'Monthly revenue' : 'Weekly revenue'}</h2><p>Billed volume by invoice date</p></div>
+            {points.length > 0 ? <span className="dashboard-peak">Peak {formatInr(peak)}</span> : null}
+          </div>
+          <ChartFrame loading={chart.isLoading} failed={chart.isError} empty={points.length === 0}>
+            <BarChart data={points}>
+              <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--line)" />
+              <XAxis dataKey="date" tick={axisTick} tickFormatter={formatChartDate} tickLine={false} minTickGap={18} />
+              <YAxis width={44} tick={axisTick} tickLine={false} axisLine={false} />
+              <Tooltip contentStyle={tooltipStyle} formatter={(value) => formatInr(Number(value))} />
+              <Bar name="Revenue" dataKey="total" radius={[4, 4, 0, 0]} maxBarSize={64} isAnimationActive={false}>
+                {points.map((point) => <Cell key={point.date} fill={point.total === peak ? 'var(--brand)' : 'var(--cyan)'} />)}
+              </Bar>
+            </BarChart>
+          </ChartFrame>
+        </section>
+        <section className="panel dashboard-chart">
+          <div className="dashboard-panel-heading">
+            <div><h2>Sales trend</h2><p>Cumulative billed revenue</p></div>
+            <span className="status status-info">{points.length} {points.length === 1 ? 'data point' : 'data points'}</span>
+          </div>
+          <ChartFrame loading={chart.isLoading} failed={chart.isError} empty={points.length === 0}>
+            <AreaChart data={points}>
+              <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--line)" />
+              <XAxis dataKey="date" tick={axisTick} tickFormatter={formatChartDate} tickLine={false} minTickGap={18} padding={{ left: 14, right: 14 }} />
+              <YAxis width={44} tick={axisTick} tickLine={false} axisLine={false} />
+              <Tooltip contentStyle={tooltipStyle} formatter={(value) => formatInr(Number(value))} />
+              <Area name="Cumulative sales" dataKey="cumulative" stroke="var(--brand)" strokeWidth={2} fill="var(--brand-soft)" fillOpacity={0.65} isAnimationActive={false}
+                dot={{ r: 3, fill: 'var(--surface)', strokeWidth: 2 }} />
+            </AreaChart>
+          </ChartFrame>
+        </section>
+      </div> : null}
+
+      {billing || crm ? <div className="dashboard-pair">
+        {billing ? <section className="panel dashboard-table dashboard-invoices">
+          <div className="dashboard-panel-heading"><h2>Recent bills</h2><Link to="/billing/invoices">View all</Link></div>
+          <DataTable rows={(invoices.data ?? []).slice(0, 2)} rowKey={(row) => row.id} empty={invoices.isLoading ? 'Loading bills…' : invoices.isError ? 'Unable to load bills' : 'No bills yet'}
+            columns={[
+              { key: 'record', label: 'Bill no.', render: (row) => <Link className="font-mono" to={`/billing/invoices/${row.id}`}>{row.invoice_no}</Link> },
+              { key: 'customer', label: 'Customer', render: (row) => row.billing_snapshot?.to?.name || row.billing_snapshot?.bill_to?.name || customerNames.get(row.customer_id) || '—' },
+              { key: 'amount', label: 'Amount', render: (row) => <span className="whitespace-nowrap">{formatInr(row.grand_total)}</span> },
+              { key: 'status', label: 'Status', render: (row) => {
+                const status = paymentStatus(row, today)
+                return <span className={`status status-${status.tone}`}>{status.label}</span>
+              } },
+            ]} />
+        </section> : null}
+        {crm ? <section className="panel dashboard-table dashboard-customers">
+          <div className="dashboard-panel-heading"><h2>Recent customers</h2><Link to="/crm/customers">View all</Link></div>
+          <DataTable rows={(recentCustomers.data ?? []).slice(0, 2)} rowKey={(row) => row.id} empty={recentCustomers.isLoading ? 'Loading customers…' : recentCustomers.isError ? 'Unable to load customers' : 'No customers yet'}
+            columns={[
+              { key: 'record', label: 'Record', render: (row) => <Link to={`/crm/customers/${row.id}`}>{row.display_name}</Link> },
+              { key: 'contact', label: 'Contact', render: (row) => row.email || row.phone || '—' },
+              ...(billing ? [{ key: 'billed', label: 'Recent billed', render: (row: NonNullable<typeof recentCustomers.data>[number]) => {
+                const amount = recentBilled.get(row.id)
+                return amount == null ? '—' : <span className="whitespace-nowrap">{formatInr(fromPaise(amount))}</span>
+              } }] : []),
+            ]} />
+        </section> : null}
+      </div> : null}
+
+      {Boolean(activities.data?.length || products.data?.length) ? <div className="dashboard-pair">
+        {activities.data?.length ? <section className="panel dashboard-table">
+          <div className="dashboard-panel-heading"><h2>Recent tasks</h2><Link to="/crm/activities">View all</Link></div>
+          <DataTable rows={activities.data} empty="No tasks yet" rowKey={(row) => row.id}
+            columns={[{ key: 'subject', label: 'Subject', render: (row) => row.subject }]} />
+        </section> : null}
+        {products.data?.length ? <section className="panel dashboard-table">
+          <div className="dashboard-panel-heading"><h2>Top-selling products</h2>{inventoryAccess ? <Link to="/inventory/products">View all</Link> : null}</div>
+          <DataTable rows={products.data.slice(0, 8)} empty="No posted sales yet" rowKey={(row, index) => String(row.sku ?? index)}
+            columns={[
+              { key: 'product', label: 'Product', render: (row) => String(row.name ?? row.product_name ?? row.sku ?? 'Product') },
+              { key: 'quantity', label: 'Quantity', render: (row) => String(row.quantity ?? '—') },
+            ]} />
+        </section> : null}
+      </div> : null}
     </div>
   )
 }
 
-const axisTick = { fill: 'var(--muted)', fontSize: 12 }
+const axisTick = { fill: 'var(--muted)', fontSize: 10 }
 const tooltipStyle = { background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 8, color: 'var(--ink)' }
 
-function Metric({ label, value, to, tone = 'brand' }: { label: string; value: string; to: string; tone?: 'brand' | 'warning' }) {
+function Metric({ label, value, to, tone, compact, indicator, detail }: {
+  label: string; value?: string | number; to: string; tone?: 'warning'
+  compact?: boolean; indicator?: ReactElement; detail?: string
+}) {
   return (
-    <Link to={to} className={`panel block border-l-4 p-4 hover:bg-brand/5 ${tone === 'warning' ? 'border-l-warning' : 'border-l-brand'}`}>
-      <p className="text-sm text-muted">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tracking-tight">{value}</p>
+    <Link to={to} className={`panel dashboard-metric ${compact ? 'dashboard-metric-compact' : ''} ${tone ? `dashboard-metric-${tone}` : ''}`}>
+      <div>
+        <h2>{label}</h2>
+        <div className="dashboard-metric-reading">
+          <p>{value ?? '—'}</p>
+          {detail ? <span>{detail}</span> : null}
+        </div>
+      </div>
+      {indicator ? <div className="dashboard-metric-indicator">{indicator}</div> : null}
     </Link>
   )
 }
 
-function ChartFrame({ empty, emptyLabel, children }: { empty: boolean; emptyLabel: string; children: ReactElement }) {
-  if (empty) return <div className="flex h-64 items-center justify-center text-sm text-muted">{emptyLabel}</div>
-  return <div className="h-64"><ResponsiveContainer width="100%" height="100%">{children}</ResponsiveContainer></div>
-}
-
-function SimpleList({ rows, empty }: { rows: { label: string; to: string }[]; empty: string }) {
-  return (
-    <DataTable
-      rows={rows.slice(0, 8)}
-      empty={empty}
-      rowKey={(row) => row.label}
-      columns={[{ key: 'label', label: 'Record', render: (row) => <Link className="text-brand" to={row.to}>{row.label}</Link> }]}
-    />
-  )
+function ChartFrame({ loading, failed, empty, children }: { loading: boolean; failed: boolean; empty: boolean; children: ReactElement }) {
+  return <div className="dashboard-chart-frame">
+    {loading ? <Skeleton /> : failed || empty ? <p>{failed ? 'Unable to load sales data' : 'No sales in this date range'}</p>
+      : <ResponsiveContainer width="100%" height="100%" minWidth={0}>{children}</ResponsiveContainer>}
+  </div>
 }

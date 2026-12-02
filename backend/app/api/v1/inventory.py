@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.v1.mount import mount_collection, mount_item
-from app.core.deps import Context, get_db, require_org, require_write
+from app.core.deps import Context, get_db, module_access, require_org, require_write
 from app.models import Brand, Product, ProductCategory, ProductVariant, StockAdjustment, StockBalance, StockMovement, StockTransfer, Unit, Warehouse
 from app.schemas.generated import (
     BrandCreate,
@@ -35,7 +35,7 @@ from app.services.common import apply_movement, create_model, get_scoped, pagina
 from app.services.documents import complete_transfer, create_adjustment, create_transfer, post_adjustment
 from app.services.reports import inventory_rows, low_stock
 
-router = APIRouter(prefix="/inventory")
+router = APIRouter(prefix="/inventory", dependencies=[Depends(module_access("inventory.read", "inventory.write", "inventory"))])
 P = "inventory.write"
 
 class CategoryBrief(BaseModel):

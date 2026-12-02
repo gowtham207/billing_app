@@ -240,7 +240,9 @@ def set_status(
     validate: bool = False,
 ):
     status = get_status(db, ctx.organization_id, module_key, entity_key, status_key)
-    previous = getattr(obj, "status_id", None)
+    columns = obj.__table__.columns
+    field = "stage_id" if "stage_id" in columns and "status_id" not in columns else "status_id"
+    previous = getattr(obj, field, None)
     if validate and previous is not None:
         rules = db.scalars(
             select(StatusTransition).where(
@@ -251,7 +253,7 @@ def set_status(
         ).all()
         if rules and not any(rule.from_status_id == previous and rule.to_status_id == status.id for rule in rules):
             raise HTTPException(status_code=409, detail="Status transition is not allowed")
-    obj.status_id = status.id
+    setattr(obj, field, status.id)
     db.add(
         StatusHistory(
             organization_id=ctx.organization_id,

@@ -51,6 +51,16 @@ class EmailVerificationToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
 
 
+class OrganizationPreference(Base):
+    __tablename__ = "organization_preferences"
+    __table_args__ = {"schema": "app"}
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("app.organizations.id", ondelete="CASCADE"), primary_key=True)
+    theme: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'light'"))
+    brand_color: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'#2563EB'"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+
+
 class AdminUser(Base):
     __tablename__ = "admin_users"
     __table_args__ = {"schema": "app"}

@@ -67,6 +67,7 @@ class StatusChange(BaseModel):
 class InviteMember(BaseModel):
     email: EmailStr
     full_name: str | None = None
+    role_id: uuid.UUID | None = None
 
 
 class IdList(BaseModel):

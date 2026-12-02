@@ -3,32 +3,55 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --brand: #2563eb;
-  --navy: #102a43;
-  --electric: #3b82f6;
-  --cyan: #38bdf8;
-  --canvas: #f8fafc;
+  --brand: #005a71;
+  --on-brand: #fff;
+  --navy: #17343f;
+  --electric: #0e7490;
+  --cyan: #81d1f0;
+  --canvas: #f7fafc;
   --surface: #ffffff;
-  --ink: #0f172a;
-  --muted: #64748b;
-  --line: #e2e8f0;
-  --success: #16a34a;
-  --warning: #f59e0b;
-  --danger: #dc2626;
-  --brand-soft: rgb(37 99 235 / 0.1);
-  --sidebar: #102a43;
-  --sidebar-muted: #94a3b8;
+  --surface-low: #f1f4f6;
+  --ink: #181c1e;
+  --muted: #46626e;
+  --line: #bec8cd;
+  --success: #15803d;
+  --success-soft: #dcfce7;
+  --success-ink: #14532d;
+  --warning: #b45309;
+  --warning-soft: #fef3c7;
+  --warning-ink: #78350f;
+  --danger: #ba1a1a;
+  --on-danger: #fff;
+  --danger-soft: #ffdad6;
+  --danger-ink: #93000a;
+  --brand-soft: #c9e7f5;
+  --brand-soft-ink: #17343f;
+  --sidebar: var(--surface);
+  --sidebar-muted: var(--muted);
   color-scheme: light;
 }
 
 .dark {
-  --canvas: #07111c;
-  --surface: #102033;
-  --ink: #f8fafc;
-  --muted: #94a3b8;
-  --line: #1e3a5f;
-  --brand-soft: rgb(59 130 246 / 0.18);
-  --sidebar: #071422;
+  --brand: #81d1f0;
+  --on-brand: #003544;
+  --canvas: #101416;
+  --surface: #1c2022;
+  --surface-low: #181c1e;
+  --ink: #e0e3e5;
+  --muted: #aecbd9;
+  --line: #3f484c;
+  --success: #86efac;
+  --success-soft: #14532d;
+  --success-ink: #dcfce7;
+  --warning: #ffb86f;
+  --warning-soft: #693c00;
+  --warning-ink: #ffdcbd;
+  --danger: #ffb4ab;
+  --on-danger: #690005;
+  --danger-soft: #93000a;
+  --danger-ink: #ffdad6;
+  --brand-soft: #314d58;
+  --brand-soft-ink: #c9e7f5;
   color-scheme: dark;
 }
 
@@ -46,7 +69,9 @@
   --color-warning: var(--warning);
   --color-danger: var(--danger);
   --color-sidebar: var(--sidebar);
-  --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Space Mono", ui-monospace, monospace;
 }
 
 html,
@@ -60,6 +85,15 @@ body {
   background: var(--canvas);
   color: var(--ink);
   font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.page-title {
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 2.125rem;
+  letter-spacing: -.025rem;
 }
 
 .panel {
@@ -90,7 +124,7 @@ body {
 }
 
 .data-table thead {
-  background: color-mix(in srgb, var(--canvas) 70%, var(--surface));
+  background: var(--surface-low);
   color: var(--muted);
 }
 
@@ -146,17 +180,15 @@ body {
   font-weight: 600;
 }
 
-.status-success { background: rgb(22 163 74 / 0.12); color: var(--success); }
-.status-warning { background: rgb(245 158 11 / 0.16); color: #b45309; }
-.status-danger { background: rgb(220 38 38 / 0.12); color: var(--danger); }
-.status-info { background: var(--brand-soft); color: var(--brand); }
+.status-success { background: var(--success-soft); color: var(--success-ink); }
+.status-warning { background: var(--warning-soft); color: var(--warning-ink); }
+.status-danger { background: var(--danger-soft); color: var(--danger-ink); }
+.status-info { background: var(--brand-soft); color: var(--brand-soft-ink); }
 .status-neutral { background: rgb(100 116 139 / 0.14); color: var(--muted); }
-
-.dark .status-warning { color: var(--warning); }
 
 .sidebar-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgb(255 255 255 / 0.28) transparent;
+  scrollbar-color: var(--line) transparent;
 }
 
 .nav-link {
@@ -166,7 +198,7 @@ body {
   gap: 0.65rem;
   border-radius: 0.6rem;
   padding: 0.5rem 0.7rem;
-  color: #dbe7f3;
+  color: var(--ink);
   font-size: 0.875rem;
   font-weight: 500;
   line-height: 1.25;
@@ -178,14 +210,12 @@ body {
 }
 
 .nav-link:hover {
-  background: rgb(255 255 255 / 0.07);
-  color: white;
+  background: var(--surface-low);
 }
 
 .nav-link.active {
-  background: rgb(37 99 235 / 0.34);
-  color: white;
-  box-shadow: inset 3px 0 0 var(--cyan);
+  background: var(--brand);
+  color: var(--on-brand);
 }
 
 .nav-section {

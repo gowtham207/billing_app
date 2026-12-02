@@ -1,10 +1,12 @@
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.deps import Context, get_current_user, get_db
+from app.core.deps import Context, get_current_user, get_db, require_org, require_write
 from app.models import User
 from app.models.extras import AuthSession
 from app.schemas.generated import UserRead
@@ -78,13 +80,39 @@ def me(db: Session = Depends(get_db), ctx: Context = Depends(get_current_user)):
         ),
         {"user_id": ctx.user.id},
     ).mappings().all()
+    modules: list[str] = []
+    theme = "light"
+    brand_color = "#2563EB"
+    if ctx.organization_id is not None:
+        from app.services.workspace import appearance, features
+
+        look = appearance(db, ctx.organization_id)
+        theme = look["theme"]
+        brand_color = look["brand_color"]
+        modules = [item["key"] for item in features(db, ctx.organization_id) if item["enabled"]]
     return {
         "user": UserRead.model_validate(ctx.user),
         "organization_id": ctx.organization_id,
         "organizations": [dict(row) for row in organizations],
         "roles": sorted(ctx.role_keys),
         "permissions": sorted(ctx.permissions),
+        "modules": modules,
+        "theme": theme,
+        "brand_color": brand_color,
     }
+
+
+class AppearanceUpdate(BaseModel):
+    theme: Literal["light", "dark"] | None = None
+    brand_color: str | None = None
+
+
+@router.put("/appearance")
+def update_appearance(body: AppearanceUpdate, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
+    require_write(ctx, "settings.write")
+    from app.services.workspace import save_appearance
+
+    return save_appearance(db, ctx.organization_id, body.theme, body.brand_color)
 
 
 @router.put("/profile")

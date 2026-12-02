@@ -52,8 +52,8 @@ export function InvoicesPage() {
   const rows = (invoices.data?.items ?? []).filter((invoice) => (!customerId || invoice.customer_id === customerId) && (!status || invoice.status_id === status) && (!session.branchId || invoice.branch_id === session.branchId))
   return (
     <div>
-      <PageHeader title="Invoices" subtitle="Posted invoices are not edited here. Cancel a posted invoice or issue a credit note.">
-        {session.can('invoices.create') ? <Link to="/billing/invoices/new"><Button>Create invoice</Button></Link> : null}
+      <PageHeader title="Bills" subtitle="To correct a posted bill, cancel it or issue a credit note.">
+        {session.can('invoices.create') ? <Link to="/billing/invoices/new"><Button>Create Bill</Button></Link> : null}
       </PageHeader>
       <div className="mb-3 flex flex-wrap gap-2">
         <div className="min-w-56">
@@ -66,14 +66,14 @@ export function InvoicesPage() {
       </div>
       <div className="data-table">
         <table className="min-w-full text-sm">
-          <thead className="text-left text-muted"><tr>{['Invoice', 'Date', 'Customer', 'GSTIN', 'Subtotal', 'GST', 'Total', 'Paid', 'Balance', 'Status', ''].map((heading) => <th key={heading} className="px-2 py-2">{heading}</th>)}</tr></thead>
+          <thead className="text-left text-muted"><tr>{['Bill no.', 'Date', 'Customer', 'GSTIN', 'Subtotal', 'GST', 'Total', 'Paid', 'Balance', 'Status', ''].map((heading) => <th key={heading} className="px-2 py-2">{heading}</th>)}</tr></thead>
           <tbody>
-            {invoices.isLoading ? <tr><td className="px-2 py-8 text-center text-muted" colSpan={11}>Loading invoices…</td></tr> : rows.length === 0 ? <tr><td className="px-2 py-8 text-center text-muted" colSpan={11}>No invoice data found</td></tr> : rows.map((invoice) => {
+            {invoices.isLoading ? <tr><td className="px-2 py-8 text-center text-muted" colSpan={11}>Loading bills…</td></tr> : rows.length === 0 ? <tr><td className="px-2 py-8 text-center text-muted" colSpan={11}>No bills found</td></tr> : rows.map((invoice) => {
               const customer = name(invoice.customer_id)
               const label = statuses.data?.items.find((item) => item.id === invoice.status_id)?.label ?? 'Draft'
               return (
                 <tr key={invoice.id} className="border-t border-line">
-                  <td className="px-2 py-2"><Link className="underline" to={`/billing/invoices/${invoice.id}`}>{invoice.invoice_no}</Link></td>
+                  <td className="px-2 py-2"><Link className="font-mono underline" to={`/billing/invoices/${invoice.id}`}>{invoice.invoice_no}</Link></td>
                   <td className="px-2 py-2">{invoice.invoice_date}</td>
                   <td className="px-2 py-2">{customer?.display_name}</td>
                   <td className="px-2 py-2">{customer?.tax_registration_no}</td>
@@ -332,7 +332,7 @@ export function InvoiceEditorPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={isNew ? 'Create invoice' : existing.data?.invoice_no || 'Invoice'} subtitle="GST amounts are a preview. The stored total comes from the server when you save.">
+      <PageHeader title={isNew ? 'Create bill' : existing.data?.invoice_no || 'Bill'} subtitle="GST amounts are a preview. The stored total comes from the server when you save.">
         <Button variant="secondary" onClick={() => setPreview(true)}>Preview invoice</Button>
         <Button className="xl:hidden" variant="secondary" disabled={saveLocked || save.isPending || !customerId} onClick={() => save.mutate('draft')}>Save draft</Button>
         <Button className="xl:hidden" disabled={saveLocked || save.isPending || !customerId} onClick={() => save.mutate('post')}>Generate</Button>
