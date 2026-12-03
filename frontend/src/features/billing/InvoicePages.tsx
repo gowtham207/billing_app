@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Trash2 } from 'lucide-react'
+import { ChevronDown, Eye, Plus, Search, Trash2 } from 'lucide-react'
 import QRCode from 'qrcode'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Button, ConfirmDialog, Field, Modal, PageHeader, StatusBadge, TextArea, useToast } from '@/components/common/ui'
+import { Button, ConfirmDialog, Field, Modal, PageHeader, SelectField, StatusBadge, TextArea, useToast } from '@/components/common/ui'
 import { useSession } from '@/hooks/session'
 import { apiError } from '@/services/api'
 import { billingService, invoiceService, paymentService } from '@/services/billing.service'
@@ -11,15 +11,18 @@ import { customerService } from '@/services/customer.service'
 import { crmService } from '@/services/crm.service'
 import { inventoryService, productService } from '@/services/inventory.service'
 import { organizationService } from '@/services/organization.service'
-import type { BillingSnapshot, GstLine, Invoice, PartyAddress } from '@/types/api'
+import type { BillingSnapshot, GstLine, Invoice, PartyAddress, Product } from '@/types/api'
 import { CustomerSelect } from '@/features/crm/customers/CustomerSelect'
 import { readExtras } from '@/features/billing/extras'
 import { downloadSheet, printSheet } from '@/features/billing/printSheet'
+import { readBillPrintFormat } from '@/features/billing/printPreferences'
+import { ThermalBill } from '@/features/billing/ThermalBill'
 import { buildTaxInvoice, TaxInvoiceSheet, type TaxInvoiceLine } from '@/features/billing/TaxInvoiceSheet'
 import { paiseFields, previewGst } from '@/utils/gst'
 import { formatInr, fromPaise, toPaise } from '@/utils/money'
 import { upiPayUri } from '@/utils/upi'
 import { whatsAppInvoiceUrl } from '@/utils/whatsapp'
+import './InvoiceEditor.css'
 
 const emptyParty = (): PartyAddress => ({ name: '', line1: '', line2: '', city: '', district: '', state: '', postal_code: '', country: 'IN', gstin: '', phone: '', email: '' })
 
@@ -102,7 +105,6 @@ export function InvoiceEditorPage() {
   const toast = useToast()
   const existing = useQuery({ queryKey: ['invoice', id], enabled: !isNew, queryFn: () => invoiceService.get(id!) })
   const items = useQuery({ queryKey: ['invoice-items', id], enabled: !isNew, queryFn: () => invoiceService.items(id!) })
-  const customers = useQuery({ queryKey: ['customers-all'], queryFn: () => customerService.list({ page_size: 100 }) })
   const products = useQuery({ queryKey: ['products-all'], queryFn: () => productService.list({ page_size: 100 }) })
   const warehouses = useQuery({ queryKey: ['warehouses'], queryFn: inventoryService.warehouses })
   const settings = useQuery({ queryKey: ['billing-settings'], queryFn: billingService.settings })
@@ -114,6 +116,8 @@ export function InvoiceEditorPage() {
   const [to, setTo] = useState<PartyAddress>(emptyParty())
   const [billTo, setBillTo] = useState<PartyAddress>(emptyParty())
   const [customerId, setCustomerId] = useState('')
+  const customerSelection = useRef('')
+  const [loadingCustomer, setLoadingCustomer] = useState(false)
   const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().slice(0, 10))
   const [dueDate, setDueDate] = useState('')
   const [reference, setReference] = useState('')
@@ -122,7 +126,17 @@ export function InvoiceEditorPage() {
   const [terms, setTerms] = useState(String(settings.data?.default_payment_terms_days ?? ''))
   const [notes, setNotes] = useState('')
   const [shipping, setShipping] = useState('0')
-  const [lines, setLines] = useState<DraftLine[]>([blankLine()])
+  const [lines, setLines] = useState<DraftLine[]>([])
+  const [itemEdit, setItemEdit] = useState<{ index: number | null; line: DraftLine } | null>(null)
+  const [productSearch, setProductSearch] = useState('')
+  const [productSearchOpen, setProductSearchOpen] = useState(false)
+  const scanPending = useRef(false)
+  const searchTerm = productSearch.trim()
+  const productMatches = useQuery({
+    queryKey: ['bill-product-search', session.organizationId, searchTerm],
+    queryFn: () => productService.list({ q: searchTerm, page_size: 15 }),
+    enabled: productSearchOpen && Boolean(searchTerm),
+  })
   const [preview, setPreview] = useState(false)
   const [customerOpen, setCustomerOpen] = useState(false)
   const [newCustomer, setNewCustomer] = useState({ display_name: '', phone: '', email: '', gstin: '', line1: '', city: '', state: '', postal_code: '' })
@@ -273,7 +287,8 @@ export function InvoiceEditorPage() {
 
   const invoiceTotal = Number(fromPaise(grand))
   const belowPaid = !isNew && paid > 0 && invoiceTotal + 0.009 < paid
-  const saveLocked = locked || belowPaid
+  const invalidItems = !lines.length || lines.some((line) => !line.description.trim() || !(Number(line.quantity) > 0) || !line.unit_price.trim() || !(Number(line.unit_price) >= 0))
+  const saveLocked = locked || belowPaid || invalidItems || loadingCustomer
 
   const save = useMutation({
     mutationFn: async (mode: 'draft' | 'confirm' | 'post') => {
@@ -296,10 +311,23 @@ export function InvoiceEditorPage() {
   })
 
   const chooseCustomer = async (nextId: string) => {
+    customerSelection.current = nextId
     setCustomerId(nextId)
-    const customer = customers.data?.items.find((item) => item.id === nextId)
-    if (!customer) return
-    const saved = await customerService.addresses(nextId)
+    setBillTo(emptyParty())
+    setTo(emptyParty())
+    setLoadingCustomer(Boolean(nextId))
+    if (!nextId) return
+    const result = await Promise.all([
+      queryClient.fetchQuery({ queryKey: ['customer', nextId], queryFn: () => customerService.get(nextId) }),
+      customerService.addresses(nextId),
+    ]).catch((error) => {
+      if (customerSelection.current === nextId) toast(apiError(error), 'error')
+      return null
+    })
+    if (customerSelection.current !== nextId) return
+    setLoadingCustomer(false)
+    if (!result) return
+    const [customer, saved] = result
     const billing = saved.find((address) => address.address_type === 'billing') ?? saved[0]
     const shippingAddress = saved.find((address) => address.address_type === 'shipping') ?? billing
     const party = (address: typeof billing, name: string): PartyAddress => ({
@@ -320,116 +348,132 @@ export function InvoiceEditorPage() {
     setBillTo(party(billing, customer.display_name))
   }
 
-  const addLine = () => setLines([...lines, { ...blankLine(), gst_rate: Number(extras?.defaultRate || 18) }])
+  const withProduct = (line: DraftLine, product: Product): DraftLine => ({
+    ...line,
+    product_id: product.id,
+    description: product.name,
+    sku: product.sku,
+    unit_price: product.selling_price,
+    discount: discountFor(line.quantity, product.selling_price),
+    gst_rate: gstFromDescription(product.description),
+    exempt: false,
+  })
+  const addProduct = (product: Product) => {
+    setLines((current) => [...current, withProduct(blankLine(), product)])
+    setProductSearch('')
+  }
+  const matches = productMatches.data?.items ?? []
+  const taxRates = [...new Set([0, 5, 12, 18, 28, ...(rates.data?.items ?? []).map((rate) => Number(rate.rate)), itemEdit?.line.gst_rate ?? 0])].sort((a, b) => a - b)
+  const addressLabel = (party: PartyAddress) => [party.name, party.state, party.postal_code].filter(Boolean).join(' · ')
+  const fromLabel = addressLabel(from)
+  const shipLabel = addressLabel(to)
+  const billLabel = addressLabel(billTo)
+  const addressSummary = [fromLabel && `From: ${fromLabel}`, billLabel && billLabel === shipLabel ? `Bill & ship to: ${billLabel}` : [billLabel && `Bill to: ${billLabel}`, shipLabel && `Ship to: ${shipLabel}`].filter(Boolean).join(' · ')].filter(Boolean).join(' · ')
   const actions = (
     <div className="flex flex-col gap-2">
       <Button disabled={saveLocked || save.isPending || !customerId} onClick={() => save.mutate('post')}>{save.isPending ? 'Saving…' : 'Generate invoice'}</Button>
       <Button variant="secondary" disabled={saveLocked || save.isPending || !customerId} onClick={() => save.mutate('confirm')}>Save and confirm</Button>
-      <Button variant="secondary" disabled={saveLocked || save.isPending || !customerId} onClick={() => save.mutate('draft')}>Save draft</Button>
+      <Button variant="ghost" className="bg-(--surface-low)" disabled={saveLocked || save.isPending || !customerId} onClick={() => save.mutate('draft')}>Save draft</Button>
       <Button variant="ghost" onClick={() => navigate('/billing/invoices')}>Cancel</Button>
     </div>
   )
 
   return (
     <div className="space-y-4">
-      <PageHeader title={isNew ? 'Create bill' : existing.data?.invoice_no || 'Bill'} subtitle="GST amounts are a preview. The stored total comes from the server when you save.">
-        <Button variant="secondary" onClick={() => setPreview(true)}>Preview invoice</Button>
-        <Button className="xl:hidden" variant="secondary" disabled={saveLocked || save.isPending || !customerId} onClick={() => save.mutate('draft')}>Save draft</Button>
-        <Button className="xl:hidden" disabled={saveLocked || save.isPending || !customerId} onClick={() => save.mutate('post')}>Generate</Button>
+      <PageHeader title={isNew ? 'Create bill' : existing.data?.invoice_no || 'Bill'} subtitle="Select a customer and add bill items. Addresses and notes are below.">
+        <Button variant="secondary" onClick={() => setPreview(true)}><Eye size={16} /> Preview invoice</Button>
       </PageHeader>
       {locked ? <p className="notice">This invoice is cancelled, so the sheet cannot be edited.</p> : null}
       {!locked && paid > 0 ? <p className="notice">Payments of {formatInr(paid)} are already recorded. Keep the invoice total at or above that amount. The invoice number stays the same.</p> : null}
       {belowPaid ? <p className="notice">The invoice total is below the amount already paid.</p> : null}
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
-        <div className="min-w-0 space-y-4">
-          <section className="panel p-4">
-            <h2 className="mb-3 text-sm font-semibold">Invoice details</h2>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="relative">
-                <CustomerSelect label="Customer" value={customerId} onChange={chooseCustomer} />
-                {session.can('customers.create') ? <button type="button" className="absolute top-0 right-0 text-xs font-medium text-brand" onClick={() => setCustomerOpen(true)}>New customer</button> : null}
-              </div>
-              <Field label="Invoice date" type="date" value={invoiceDate} onChange={(event) => setInvoiceDate(event.target.value)} />
-              <Field label="Due date" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
-              <Field label="Payment terms (days)" value={terms} onChange={(event) => setTerms(event.target.value)} />
-              <Field label="Reference number" value={reference} onChange={(event) => setReference(event.target.value)} />
-              <Field label="Sales order reference" value={salesOrderId} onChange={(event) => setSalesOrderId(event.target.value)} />
-              <Field label="Place of supply" value={place} onChange={(event) => setPlace(event.target.value)} />
-              <Field label="Additional charges" value={shipping} onChange={(event) => setShipping(event.target.value)} />
+      <div className="bill-editor">
+        <div className="bill-editor-grid">
+        <div className="min-w-0 space-y-3">
+          <section className="panel bill-editor-fields p-4" aria-label="Bill details">
+            <div className="relative min-w-0">
+              <CustomerSelect label="Customer" required value={customerId} onChange={chooseCustomer} />
+              {session.can('customers.create') ? <button type="button" className="absolute top-0 right-0 text-xs font-medium text-brand hover:underline" onClick={() => setCustomerOpen(true)}>+ New customer</button> : null}
             </div>
-            <div className="mt-3"><TextArea label="Notes" value={notes} onChange={(event) => setNotes(event.target.value)} rows={2} /></div>
+            <Field label="Invoice date" type="date" required value={invoiceDate} onChange={(event) => setInvoiceDate(event.target.value)} />
+            <Field label="Due date" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
+            <Field label="Terms (d)" inputMode="numeric" value={terms} onChange={(event) => setTerms(event.target.value)} />
           </section>
-          <section className="grid gap-4 lg:grid-cols-3">
-            <PartyCard title="From" party={from} onChange={setFrom} />
-            <PartyCard title="Ship to" party={to} onChange={setTo} />
-            <PartyCard title="Bill to" party={billTo} onChange={setBillTo} extra={<Button className="px-2 py-1 text-xs" variant="secondary" onClick={() => setBillTo(to)}>Copy ship to</Button>} />
-          </section>
-          <section className="panel overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-              <div>
-                <h2 className="text-sm font-semibold">Line items</h2>
-                <p className="text-xs text-muted">{lines.length} {lines.length === 1 ? 'row' : 'rows'}</p>
+          <section className="panel">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+              <h2 className="flex items-center gap-2 font-display font-semibold">Bill items <span className="status status-info" aria-label={`${lines.length} items`}>{lines.length}</span></h2>
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <form className="relative min-w-0 flex-1" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setProductSearchOpen(false) }} onSubmit={async (event) => {
+                  event.preventDefault()
+                  if (!searchTerm || scanPending.current) return
+                  scanPending.current = true
+                  const code = searchTerm.toLowerCase()
+                  try {
+                    const results = productMatches.data?.items ?? (await productMatches.refetch()).data?.items ?? []
+                    const scanned = results.find((product) => product.barcode?.toLowerCase() === code || product.sku.toLowerCase() === code)
+                    if (scanned || results.length === 1) addProduct(scanned ?? results[0])
+                  } finally {
+                    scanPending.current = false
+                  }
+                }}>
+                  <Search size={14} className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted" />
+                  <input className="control w-full min-w-40 bg-(--surface-low) py-1.5 pr-2 pl-7 text-xs" aria-label="Scan barcode or search products" placeholder="Scan barcode or add product…" value={productSearch} onFocus={() => setProductSearchOpen(true)} onChange={(event) => { setProductSearch(event.target.value); setProductSearchOpen(true) }} onKeyDown={(event) => { if (event.key === 'Escape') setProductSearchOpen(false) }} />
+                  {productSearchOpen && searchTerm ? <div className="menu-panel absolute inset-x-0 top-full z-10 mt-1 max-h-56 overflow-y-auto p-1 text-xs">
+                    {matches.map((product) => <button className="menu-item" key={product.id} type="button" onClick={() => addProduct(product)}><strong>{product.name}</strong><span className="block text-muted">{product.sku} · {formatInr(product.selling_price)}</span></button>)}
+                    {!matches.length ? <p className="p-2 text-muted">{productMatches.isFetching ? 'Searching…' : productMatches.isError ? 'Unable to search products' : 'No matching products'}</p> : null}
+                  </div> : null}
+                </form>
+                <Button type="button" className="shrink-0 px-2.5 py-1.5 text-xs" onClick={() => setItemEdit({ index: null, line: { ...blankLine(), gst_rate: Number(extras?.defaultRate || 18) } })}><Plus size={14} /> Add item</Button>
               </div>
-              <Button variant="secondary" onClick={addLine}><Plus size={16} /> Add row</Button>
             </div>
-            <div className="data-table rounded-none border-0">
-              <table className="min-w-[1080px] text-sm">
-                <thead className="text-left text-xs tracking-wide uppercase">
-                  <tr>{['Product', 'HSN', 'Qty', 'Unit', 'Price', ...(showDiscount ? ['Discount'] : []), 'GST', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total', ''].map((heading) => <th key={heading} className={`px-3 py-2 font-medium ${['Taxable', 'CGST', 'SGST', 'IGST', 'Total', 'Price', 'Discount', 'Qty'].includes(heading) ? 'text-right' : ''}`}>{heading}</th>)}</tr>
-                </thead>
+            <div className="data-table bill-items-table">
+              <table className="w-full text-left text-xs">
+                <thead><tr>{['Item / HSN', 'Qty', 'Rate (₹)', 'GST %', 'Amount'].map((heading, index) => <th scope="col" key={heading} className={index ? 'text-right' : ''}>{heading}</th>)}<th scope="col"><span className="sr-only">Remove item</span></th></tr></thead>
                 <tbody>
-                  {computed.length === 0 ? (
-                    <tr><td className="px-3 py-8 text-center text-muted" colSpan={showDiscount ? 13 : 12}>Add a product row to start this invoice.</td></tr>
-                  ) : computed.map((row, index) => (
-                    <tr key={index} className="align-top">
-                      <td className="min-w-52 px-3 py-2">
-                        <select className="control w-full px-2 py-1.5 text-sm" value={row.line.product_id} onChange={(event) => {
-                          const product = products.data?.items.find((item) => item.id === event.target.value)
-                          setLines(lines.map((line, lineIndex) => lineIndex === index ? { ...line, product_id: event.target.value, description: product?.name ?? line.description, sku: product?.sku ?? '', unit_price: product?.selling_price ?? line.unit_price, discount: discountFor(line.quantity, product?.selling_price ?? line.unit_price), gst_rate: gstFromDescription(product?.description) } : line))
-                        }}>
-                          <option value="">Select product</option>
-                          {(products.data?.items ?? []).map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
-                        </select>
-                        <input className="control mt-1.5 w-full px-2 py-1.5 text-sm" placeholder="Description" value={row.line.description} onChange={(event) => updateLine(index, { description: event.target.value })} />
-                        {row.line.sku ? <p className="mt-1 text-xs text-muted">SKU {row.line.sku}</p> : null}
+                  {!computed.length ? <tr><td colSpan={6} className="p-6 text-center text-muted">Scan a barcode, search products, or add an item.</td></tr> : computed.map((row, index) => (
+                    <tr key={index}>
+                      <td>
+                        <button type="button" className="block text-left text-sm font-semibold hover:text-brand hover:underline" onClick={() => setItemEdit({ index, line: { ...row.line } })}>{row.line.description || 'Unnamed item'}</button>
+                        <span className="break-words font-mono text-[11px] text-muted">{[row.line.hsn && `HSN ${row.line.hsn}`, row.line.unit || row.line.sku].filter(Boolean).join(' · ')}</span>
                       </td>
-                      <td className="px-3 py-2"><input className="control w-24 px-2 py-1.5 text-sm" value={row.line.hsn} onChange={(event) => updateLine(index, { hsn: event.target.value })} /></td>
-                      <td className="px-3 py-2"><input className="control w-20 px-2 py-1.5 text-right text-sm tabular-nums" value={row.line.quantity} onChange={(event) => updateLine(index, { quantity: event.target.value })} /></td>
-                      <td className="px-3 py-2"><input className="control w-20 px-2 py-1.5 text-sm" value={row.line.unit} onChange={(event) => updateLine(index, { unit: event.target.value })} /></td>
-                      <td className="px-3 py-2"><input className="control w-24 px-2 py-1.5 text-right text-sm tabular-nums" value={row.line.unit_price} onChange={(event) => updateLine(index, { unit_price: event.target.value })} /></td>
-                      {showDiscount ? <td className="px-3 py-2"><input className="control w-20 px-2 py-1.5 text-right text-sm tabular-nums" value={row.line.discount} onChange={(event) => updateLine(index, { discount: event.target.value })} /></td> : null}
-                      <td className="px-3 py-2">
-                        <select className="control w-28 px-2 py-1.5 text-sm" value={row.line.exempt ? 'exempt' : String(row.line.gst_rate)} onChange={(event) => updateLine(index, event.target.value === 'exempt' ? { exempt: true, gst_rate: 0 } : { exempt: false, gst_rate: Number(event.target.value) })}>
-                          <option value="exempt">Exempt</option>
-                          {(rates.data?.items ?? []).map((rate) => <option key={rate.id} value={rate.rate}>{rate.rate}%</option>)}
-                          {['0', '5', '12', '18', '28'].map((rate) => <option key={rate} value={rate}>{rate}%</option>)}
-                        </select>
-                        <select className="control mt-1.5 w-28 px-2 py-1.5 text-sm" value={row.line.warehouse_id} onChange={(event) => updateLine(index, { warehouse_id: event.target.value })}>
-                          <option value="">Warehouse</option>
-                          {(warehouses.data?.items ?? []).map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}
-                        </select>
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums">{formatInr(row.money.taxable)}</td>
-                      <td className="px-3 py-2 text-right text-muted tabular-nums">{formatInr(row.money.cgst)}</td>
-                      <td className="px-3 py-2 text-right text-muted tabular-nums">{formatInr(row.money.sgst)}</td>
-                      <td className="px-3 py-2 text-right text-muted tabular-nums">{formatInr(row.money.igst)}</td>
-                      <td className="px-3 py-2 text-right font-medium tabular-nums">{formatInr(row.money.total)}</td>
-                      <td className="px-3 py-2">
-                        <button type="button" className="icon-button text-danger" aria-label="Remove row" onClick={() => setLines(lines.filter((_, lineIndex) => lineIndex !== index))}><Trash2 size={16} /></button>
-                      </td>
+                      <td className="text-right"><input className="bill-item-number w-10" inputMode="decimal" aria-label={`Item ${index + 1} quantity`} value={row.line.quantity} onChange={(event) => updateLine(index, { quantity: event.target.value })} /></td>
+                      <td className="text-right"><input className="bill-item-number w-16" inputMode="decimal" aria-label={`Item ${index + 1} rate in rupees`} value={row.line.unit_price} onChange={(event) => updateLine(index, { unit_price: event.target.value })} /></td>
+                      <td className="whitespace-nowrap text-right">{row.line.exempt ? 'Exempt' : `${row.line.gst_rate}%`}</td>
+                      <td className="whitespace-nowrap text-right font-semibold" title="Amount before GST">{formatInr(row.money.taxable)}</td>
+                      <td className="text-right"><button type="button" className="icon-button p-1 text-muted hover:text-danger" aria-label={`Remove item ${index + 1}`} onClick={() => setLines((current) => current.filter((_, lineIndex) => lineIndex !== index))}><Trash2 size={14} /></button></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           </section>
+          <details className="panel bill-editor-details">
+            <summary className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3">
+              <span className="min-w-0">
+                <span className="block font-display text-sm font-semibold">Addresses, references & notes</span>
+                {addressSummary ? <span className="mt-1 block text-xs text-muted">{addressSummary}</span> : null}
+              </span>
+              <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-brand">Edit <ChevronDown size={14} /></span>
+            </summary>
+            <div className="grid gap-3 border-t border-line p-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Reference number" value={reference} onChange={(event) => setReference(event.target.value)} />
+                <Field label="Sales order reference" value={salesOrderId} onChange={(event) => setSalesOrderId(event.target.value)} />
+                <Field label="Place of supply" value={place} onChange={(event) => setPlace(event.target.value)} />
+                <Field label="Additional charges" value={shipping} onChange={(event) => setShipping(event.target.value)} />
+              </div>
+              <TextArea label="Notes" value={notes} onChange={(event) => setNotes(event.target.value)} rows={2} />
+              <PartyCard title="From" party={from} onChange={setFrom} />
+              <PartyCard title="Ship to" party={to} onChange={setTo} />
+              <PartyCard title="Bill to" party={billTo} onChange={setBillTo} extra={<Button className="px-2 py-1 text-xs" variant="secondary" onClick={() => setBillTo(to)}>Copy ship to</Button>} />
+            </div>
+          </details>
         </div>
-        <aside className="panel space-y-4 p-4 xl:sticky xl:top-4">
-          <div>
+        <aside className="panel bill-editor-summary space-y-3 p-4">
+          <div className="border-b border-line pb-3">
             <p className="text-xs font-semibold tracking-wide text-muted uppercase">Summary</p>
-            <p className="mt-1 text-sm">{treatment === 'intra' ? 'Intra-state · CGST + SGST' : treatment === 'inter' ? 'Inter-state · IGST' : 'Exempt'}</p>
+            <p className="mt-1 text-xs text-brand">{treatment === 'intra' ? 'Intra-state · CGST + SGST' : treatment === 'inter' ? 'Inter-state · IGST' : 'Exempt'}</p>
           </div>
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <SummaryLine label="Taxable" value={formatInr(fromPaise(totals.taxable))} />
             <SummaryLine label="Discount" value={formatInr(fromPaise(totals.discount))} />
             <SummaryLine label="CGST" value={formatInr(fromPaise(totals.cgst))} />
@@ -437,14 +481,52 @@ export function InvoiceEditorPage() {
             <SummaryLine label="IGST" value={formatInr(fromPaise(totals.igst))} />
             <SummaryLine label="Additional charges" value={formatInr(shipping)} />
             <div className="flex items-end justify-between gap-3 border-t border-line pt-3">
-              <span className="text-sm text-muted">Grand total</span>
-              <span className="text-xl font-semibold tabular-nums">{formatInr(fromPaise(grand))}</span>
+              <span className="font-display text-sm font-semibold">Grand total</span>
+              <span className="font-display text-xl font-bold tabular-nums">{formatInr(fromPaise(grand))}</span>
             </div>
           </div>
           {!customerId ? <p className="text-xs text-muted">Select a customer before saving.</p> : null}
+          {customerId && invalidItems ? <p className="text-xs text-muted">{lines.length ? 'Enter a valid quantity and rate for every item.' : 'Add at least one bill item before saving.'}</p> : null}
           {actions}
         </aside>
+        </div>
       </div>
+      <Modal title={itemEdit?.index == null ? 'Add bill item' : 'Edit bill item'} open={Boolean(itemEdit)} onClose={() => setItemEdit(null)}>
+        {itemEdit ? <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => {
+          event.preventDefault()
+          if (!itemEdit.line.description.trim()) return
+          const { index, line } = itemEdit
+          setLines((current) => index == null ? [...current, line] : current.map((entry, i) => i === index ? line : entry))
+          setItemEdit(null)
+        }}>
+          <SelectField label="Product" value={itemEdit.line.product_id} onChange={(event) => {
+            const product = products.data?.items.find((entry) => entry.id === event.target.value)
+            setItemEdit({ ...itemEdit, line: product ? withProduct(itemEdit.line, product) : { ...itemEdit.line, product_id: '', sku: '' } })
+          }}>
+            <option value="">Custom item</option>
+            {itemEdit.line.product_id && !products.data?.items.some((item) => item.id === itemEdit.line.product_id) ? <option value={itemEdit.line.product_id}>{itemEdit.line.description}</option> : null}
+            {(products.data?.items ?? []).map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
+          </SelectField>
+          <Field label="Description" required value={itemEdit.line.description} onChange={(event) => patchItem({ description: event.target.value })} />
+          <Field label="HSN" value={itemEdit.line.hsn} onChange={(event) => patchItem({ hsn: event.target.value })} />
+          <Field label="Unit" value={itemEdit.line.unit} onChange={(event) => patchItem({ unit: event.target.value })} />
+          <Field label="Quantity" required inputMode="decimal" value={itemEdit.line.quantity} onChange={(event) => patchItem({ quantity: event.target.value })} />
+          <Field label="Rate (₹)" required inputMode="decimal" value={itemEdit.line.unit_price} onChange={(event) => patchItem({ unit_price: event.target.value })} />
+          {showDiscount ? <Field label="Discount (₹)" inputMode="decimal" value={itemEdit.line.discount} onChange={(event) => patchItem({ discount: event.target.value })} /> : null}
+          <SelectField label="GST" value={itemEdit.line.exempt ? 'exempt' : String(itemEdit.line.gst_rate)} onChange={(event) => patchItem(event.target.value === 'exempt' ? { exempt: true, gst_rate: 0 } : { exempt: false, gst_rate: Number(event.target.value) })}>
+            <option value="exempt">Exempt</option>
+            {taxRates.map((rate) => <option key={rate} value={rate}>{rate}%</option>)}
+          </SelectField>
+          <SelectField label="Warehouse" value={itemEdit.line.warehouse_id} onChange={(event) => patchItem({ warehouse_id: event.target.value })}>
+            <option value="">Default warehouse</option>
+            {(warehouses.data?.items ?? []).map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}
+          </SelectField>
+          <div className="flex justify-end gap-2 sm:col-span-2">
+            <Button type="button" variant="secondary" onClick={() => setItemEdit(null)}>Cancel</Button>
+            <Button type="submit">{itemEdit.index == null ? 'Add item' : 'Save item'}</Button>
+          </div>
+        </form> : null}
+      </Modal>
       <Modal title="New customer" open={customerOpen} onClose={() => setCustomerOpen(false)}>
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={async (event) => {
           event.preventDefault()
@@ -474,6 +556,8 @@ export function InvoiceEditorPage() {
               phone: newCustomer.phone,
               email: newCustomer.email,
             }
+            customerSelection.current = customer.id
+            setLoadingCustomer(false)
             setCustomerId(customer.id)
             setTo(party)
             setBillTo(party)
@@ -532,7 +616,11 @@ export function InvoiceEditorPage() {
   )
 
   function updateLine(index: number, patch: Partial<DraftLine>) {
-    setLines(lines.map((line, lineIndex) => lineIndex === index ? { ...line, ...patch } : line))
+    setLines((current) => current.map((line, lineIndex) => lineIndex === index ? { ...line, ...patch } : line))
+  }
+
+  function patchItem(patch: Partial<DraftLine>) {
+    setItemEdit((current) => current ? { ...current, line: { ...current.line, ...patch } } : null)
   }
 }
 
@@ -593,15 +681,55 @@ export function InvoiceDetailPage() {
   const extras = session.organizationId ? readExtras(session.organizationId) : null
   if (!data) return <p className="text-sm">Loading invoice…</p>
   const snapshot = data.billing_snapshot ?? {}
+  const printFormat = session.organizationId ? readBillPrintFormat(session.organizationId) : 'a4'
   const upiId = snapshot.upi_id || (extras?.upiEnabled ? extras.upiId : '')
   const statusKey = statuses.data?.items.find((item) => item.id === data.status_id)?.status_key
   const canEdit = session.can('invoices.create') && statusKey !== 'cancelled'
+  const view = buildTaxInvoice({
+    businessName: snapshot.from?.name || extras?.merchantName || 'Business',
+    seller: snapshot.from,
+    buyer: snapshot.bill_to,
+    shipTo: snapshot.to,
+    invoiceNo: data.invoice_no,
+    invoiceDate: data.invoice_date,
+    dueDate: data.due_date,
+    placeOfSupply: snapshot.place_of_supply || snapshot.bill_to?.state,
+    supplyType: snapshot.treatment === 'inter' ? 'Inter-state' : snapshot.treatment === 'exempt' ? 'Exempt' : 'Intra-state',
+    showDiscount: snapshot.show_discount !== false && extras?.discountEnabled !== false,
+    notes: data.notes,
+    shipping: data.shipping_amount,
+    grandTotal: data.grand_total,
+    lines: snapshot.lines?.length ? snapshot.lines.map((line) => ({
+      description: line.description,
+      sku: line.sku,
+      hsn: line.hsn,
+      quantity: line.quantity,
+      unit: line.unit,
+      unitPrice: line.unit_price,
+      discount: line.discount,
+      gstRate: line.exempt ? 0 : line.gst_rate,
+      cgst: line.cgst,
+      sgst: line.sgst,
+      igst: line.igst,
+      total: line.total,
+    })) : (items.data ?? []).map((item) => ({
+      description: item.description,
+      quantity: item.quantity,
+      unitPrice: item.unit_price,
+      discount: item.discount_amount,
+      gstRate: 0,
+      cgst: '0',
+      sgst: '0',
+      igst: item.tax_amount,
+      total: item.line_total,
+    })),
+  })
   return (
     <div className="space-y-4">
       <PageHeader title={data.invoice_no} subtitle={`${data.invoice_date} · Balance ${formatInr(data.balance_due)}`}>
         {canEdit ? <Link to={`/billing/invoices/${data.id}/edit`}><Button variant="secondary">Edit invoice</Button></Link> : null}
         <Button variant="secondary" onClick={() => downloadSheet(data.invoice_no).catch((error) => toast(apiError(error), 'error'))}>Download PDF</Button>
-        <Button variant="secondary" onClick={() => printSheet(data.invoice_no)}>Print invoice</Button>
+        <Button variant="secondary" disabled={!snapshot.lines?.length && !items.isSuccess} onClick={() => printSheet(data.invoice_no, printFormat)}>Print bill</Button>
         <ShareButton invoice={data} phone={customer.data?.phone} name={customer.data?.display_name} />
         {statusKey !== 'cancelled' ? <Button onClick={async () => {
           if (!upiId) return toast('Add a UPI ID in Billing Settings first.', 'error')
@@ -610,47 +738,8 @@ export function InvoiceDetailPage() {
         }}>Generate UPI QR</Button> : null}
         {session.can('invoices.cancel') ? <Button variant="danger" onClick={() => setConfirmCancel(true)}>Cancel invoice</Button> : null}
       </PageHeader>
-      <div id="invoice-print">
-        <TaxInvoiceSheet invoice={buildTaxInvoice({
-          businessName: snapshot.from?.name || extras?.merchantName || 'Business',
-          seller: snapshot.from,
-          buyer: snapshot.bill_to,
-          shipTo: snapshot.to,
-          invoiceNo: data.invoice_no,
-          invoiceDate: data.invoice_date,
-          dueDate: data.due_date,
-          placeOfSupply: snapshot.place_of_supply || snapshot.bill_to?.state,
-          supplyType: snapshot.treatment === 'inter' ? 'Inter-state' : snapshot.treatment === 'exempt' ? 'Exempt' : 'Intra-state',
-          showDiscount: snapshot.show_discount !== false && extras?.discountEnabled !== false,
-          notes: data.notes,
-          shipping: data.shipping_amount,
-          grandTotal: data.grand_total,
-          lines: snapshot.lines?.length ? snapshot.lines.map((line) => ({
-            description: line.description,
-            sku: line.sku,
-            hsn: line.hsn,
-            quantity: line.quantity,
-            unit: line.unit,
-            unitPrice: line.unit_price,
-            discount: line.discount,
-            gstRate: line.exempt ? 0 : line.gst_rate,
-            cgst: line.cgst,
-            sgst: line.sgst,
-            igst: line.igst,
-            total: line.total,
-          })) : (items.data ?? []).map((item) => ({
-            description: item.description,
-            quantity: item.quantity,
-            unitPrice: item.unit_price,
-            discount: item.discount_amount,
-            gstRate: 0,
-            cgst: '0',
-            sgst: '0',
-            igst: item.tax_amount,
-            total: item.line_total,
-          })),
-        })} />
-      </div>
+      <div id="invoice-print"><TaxInvoiceSheet invoice={view} /></div>
+      {printFormat !== 'a4' ? <div id="thermal-bill-print" hidden><ThermalBill invoice={view} /></div> : null}
       <section className="panel overflow-hidden">
         <div className="border-b border-line px-4 py-3">
           <h2 className="text-sm font-semibold">Payment history</h2>

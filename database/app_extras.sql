@@ -1,8 +1,14 @@
 -- API tables, login helper, app role, and starter catalog.
--- Apply with psql after ddl.sql. CREATE ROLE uses \gexec so it stays outside a transaction.
+-- Apply after ddl.sql.
 
-SELECT 'CREATE ROLE billing_app LOGIN PASSWORD ''billing_app'' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE'
-WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'billing_app')\gexec
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'billing_app') THEN
+        CREATE ROLE billing_app LOGIN PASSWORD 'billing_app'
+            NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+    END IF;
+END;
+$$;
 
 CREATE OR REPLACE FUNCTION app.organizations_for_user(p_user_id uuid)
 RETURNS TABLE (organization_id uuid, member_id uuid, member_status varchar(20))

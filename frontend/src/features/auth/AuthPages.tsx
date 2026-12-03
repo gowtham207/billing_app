@@ -1,43 +1,100 @@
 import { useQuery } from '@tanstack/react-query'
-import { Building2, Boxes, GitBranch, Receipt, Users } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { ArrowRight, Building2, Boxes, Eye, EyeOff, GitBranch, LoaderCircle, Receipt, Users } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { BrandLockup } from '@/components/brand/BrandMark'
-import { Button, Field, StatusBadge, useToast } from '@/components/common/ui'
+import { Button, StatusBadge, useToast } from '@/components/common/ui'
 import { useSession } from '@/hooks/session'
 import { apiError } from '@/services/api'
 import { organizationService } from '@/services/organization.service'
 import type { Membership } from '@/types/api'
 
+import './SignIn.css'
+
+const adminUrl = import.meta.env.VITE_ADMIN_URL || (import.meta.env.DEV ? 'http://localhost:5175/login' : '')
+
 export function LoginPage() {
   const session = useSession()
-  const navigate = useNavigate()
-  const toast = useToast()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [visible, setVisible] = useState(false)
+  const [remember, setRemember] = useState(true)
+  const [showHelp, setShowHelp] = useState(false)
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+  const submitting = useRef(false)
+
   if (session.accessToken) return <Navigate to={needsWorkspaceChoice(session) ? '/select-organization' : '/'} replace />
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (submitting.current) return
+    submitting.current = true
+    setPending(true)
+    setError('')
+    try {
+      await session.login(email, password, remember)
+    } catch (reason) {
+      setError(apiError(reason))
+    } finally {
+      submitting.current = false
+      setPending(false)
+    }
+  }
+
   return (
-    <AuthCard title="Sign in" subtitle="Use your work email to open the workspace.">
-      <form className="space-y-3" onSubmit={async (event) => {
-        event.preventDefault()
-        try {
-          const profile = await session.login(email, password)
-          navigate(needsOrganizationChoice(profile.organizations, profile.organization_id) ? '/select-organization' : '/')
-        } catch (error) {
-          toast(apiError(error), 'error')
-        }
-      }}>
-        <Field label="Email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
-        <Field label="Password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} required />
-        <Button className="w-full" type="submit">Sign in</Button>
-      </form>
-    </AuthCard>
+    <main className="signin-page">
+      <section className="signin-content" aria-labelledby="signin-title">
+        <header className="signin-heading">
+          <div className="signin-brand">
+            <span className="signin-mark" aria-label="PeakSuite" role="img">P</span>
+          </div>
+          <h1 id="signin-title">Sign in to PeakSuite</h1>
+          <p>Billing, CRM, and daily operations for your team.</p>
+        </header>
+        <form className="signin-form" onSubmit={submit} aria-busy={pending}>
+          <label className="signin-field">
+            <span>Work email</span>
+            <input autoComplete="username" name="email" type="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
+          </label>
+          <div className="signin-field">
+            <div className="signin-field-heading">
+              <label htmlFor="signin-password">Password</label>
+              <button className="signin-link" type="button" aria-expanded={showHelp} aria-controls="signin-help" onClick={() => setShowHelp(!showHelp)}>Forgot password?</button>
+            </div>
+            <div className="signin-password">
+              <input id="signin-password" autoComplete="current-password" name="password" type={visible ? 'text' : 'password'} placeholder="Enter your password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+              <button type="button" aria-label={visible ? 'Hide password' : 'Show password'} onClick={() => setVisible(!visible)}>
+                {visible ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+          </div>
+          <p id="signin-help" className="signin-help" hidden={!showHelp}>Ask your workspace administrator to reset your password.</p>
+          <label className="signin-remember">
+            <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
+            Keep me signed in
+          </label>
+          {error && <p className="signin-error" role="alert">{error}</p>}
+          <button className="signin-submit" type="submit" disabled={pending}>
+            {pending ? 'Signing in…' : 'Sign in to Workspace'}
+            {pending ? <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" /> : <ArrowRight size={16} aria-hidden="true" />}
+          </button>
+        </form>
+        <footer className="signin-footer">
+          {adminUrl && <p>Platform administrator? <a className="signin-link" href={adminUrl}>Sign in to Admin console</a></p>}
+          <p>PeakSuite Workspace · Technology Peak</p>
+        </footer>
+      </section>
+    </main>
   )
 }
 
 export function needsOrganizationChoice(organizations: Membership[], organizationId: string | null) {
-  const active = organizations.filter((organization) => organization.member_status === 'active')
-  return active.length > 1 && !organizationId
+  return !organizationId && organizations.some(isActiveOrganization)
+}
+
+function isActiveOrganization(organization: Membership) {
+  return organization.status === 'active' && organization.member_status === 'active'
 }
 
 export function needsWorkspaceChoice(session: { organizations: Membership[]; organizationId: string | null; branchChosen: boolean }) {
@@ -64,17 +121,17 @@ export function SelectOrganizationPage() {
   if (!session.ready) return <p className="grid min-h-screen place-items-center bg-canvas text-sm text-muted">Loading session…</p>
   if (!session.accessToken) return <Navigate to="/login" replace />
   if (!needsWorkspaceChoice(session)) return <Navigate to="/" replace />
-  const activeOrganizations = session.organizations.filter((organization) => organization.member_status === 'active')
+  const activeOrganizations = session.organizations.filter(isActiveOrganization)
   const currentOrganization = activeOrganizations.find((organization) => organization.id === session.organizationId)
   return (
     <AuthCard
       title={choosingOrganization ? 'Choose an organization' : 'Choose a branch'}
-      subtitle={choosingOrganization ? 'This account belongs to more than one organization.' : `Select the branch for ${currentOrganization?.display_name || 'this organization'}.`}
+      subtitle={choosingOrganization ? 'Select the organization you want to open.' : `Select the branch for ${currentOrganization?.display_name || 'this organization'}.`}
     >
       {choosingOrganization ? (
         <div className="space-y-2">
           {session.organizations.map((organization) => {
-            const selectable = organization.member_status === 'active'
+            const selectable = isActiveOrganization(organization)
             return (
               <button
                 key={organization.id}

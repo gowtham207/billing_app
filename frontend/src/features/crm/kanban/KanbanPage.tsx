@@ -1,5 +1,5 @@
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
-import { GripVertical, Trash2 } from 'lucide-react'
+import { Columns3, GripVertical, List, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -12,6 +12,7 @@ import type { Lead, StatusDefinition } from '@/types/api'
 import { LeadSelect } from '@/features/crm/leads/LeadSelect'
 import { CustomerSelect } from '@/features/crm/customers/CustomerSelect'
 import { formatInr, fromPaise, toPaise } from '@/utils/money'
+import './KanbanPage.css'
 
 type LeadForm = {
   contact_name: string
@@ -51,6 +52,8 @@ export function KanbanPage() {
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Lead | null>(null)
   const [stageOpen, setStageOpen] = useState(false)
+  const [view, setView] = useState<'kanban' | 'list'>('kanban')
+  const [addingStage, setAddingStage] = useState(false)
   const [saving, setSaving] = useState(false)
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [form, setForm] = useState<LeadForm>(emptyLead)
@@ -135,7 +138,8 @@ export function KanbanPage() {
   }
 
   const askDeleteStage = (column: StatusDefinition) => {
-    const fallback = columns.find((item) => item.id !== column.id && item.is_initial) ?? columns.find((item) => item.id !== column.id)
+    const targets = columns.filter((item) => item.id !== column.id && item.status_key !== 'converted')
+    const fallback = targets.find((item) => item.is_initial) ?? targets[0]
     setMoveTo(fallback?.id ?? '')
     setStageToDelete(column)
   }
@@ -219,16 +223,16 @@ export function KanbanPage() {
 
   const canWrite = session.can('crm.write')
   const canManageStages = session.can('workflows.manage')
-  const stageLeadCount = stageToDelete ? (leads.data ?? []).filter((lead) => lead.status_id === stageToDelete.id).length : 0
+  const sourceOf = (id: string | null) => sources.data?.items.find((item) => item.id === id)?.name
 
   return (
     <div className="min-w-0">
-      <PageHeader title="CRM Kanban" subtitle="New leads land in the first stage. Assign someone to follow each one up.">
-        {session.can('workflows.manage') ? <Button variant="secondary" onClick={() => setStageOpen(true)}>Add stage</Button> : null}
-        {canWrite ? <Button onClick={() => openLead(null)}>Add lead</Button> : null}
+      <PageHeader title="Leads" subtitle="Switch between configurable Kanban stages and a structured list view.">
+        {canManageStages ? <Button variant="secondary" onClick={() => setStageOpen(true)}><SlidersHorizontal size={15} /> Configure Kanban</Button> : null}
+        {canWrite ? <Button onClick={() => openLead(null)}><Plus size={15} /> Add lead</Button> : null}
       </PageHeader>
       <div className="mb-3 flex w-full flex-wrap gap-2">
-        <input className="control min-w-[12rem] flex-1 px-3 py-2 text-sm" aria-label="Search leads" placeholder="Search leads" value={q} onChange={(event) => setQ(event.target.value)} />
+        <input className="control min-w-[12rem] flex-1 px-3 py-2 text-sm" aria-label="Search leads" placeholder="Search leads by company or contact…" value={q} onChange={(event) => setQ(event.target.value)} />
         <select className="control px-3 py-2 text-sm" aria-label="Lead source" value={source} onChange={(event) => setSource(event.target.value)}>
           <option value="">All sources</option>
           {(sources.data?.items ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -238,11 +242,22 @@ export function KanbanPage() {
           <option value="unassigned">Unassigned</option>
           {people.map((person) => <option key={person.id} value={person.id}>{person.full_name}</option>)}
         </select>
+        <div className="lead-view-switch" role="group" aria-label="Lead view">
+          <button type="button" aria-pressed={view === 'kanban'} onClick={() => setView('kanban')}><Columns3 size={14} /> Kanban</button>
+          <button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={14} /> List</button>
+        </div>
       </div>
       {leads.isError ? <p className="mb-3 text-sm text-danger">{apiError(leads.error)}</p> : null}
       {columns.length === 0 ? <p className="mb-3 text-sm text-muted">{leads.isLoading ? 'Loading leads…' : `${visible.length} saved lead${visible.length === 1 ? '' : 's'} are waiting for a pipeline stage.`}</p> : null}
-      <DndContext sensors={sensors} onDragStart={onDragStart} onDragCancel={() => setDraggingId(null)} onDragEnd={onDragEnd}>
-        <div className="flex min-h-80 w-full items-stretch gap-3 overflow-x-auto pb-2">
+      {view === 'list' ? <DataTable rows={visible} rowKey={(lead) => lead.id} empty={leads.isLoading ? 'Loading leads…' : 'No leads match these filters.'} columns={[
+        { key: 'lead', label: 'Lead', render: (lead) => canWrite ? <button type="button" className="text-left font-semibold text-brand hover:underline" onClick={() => openLead(lead)}>{lead.company_name || lead.contact_name}</button> : lead.company_name || lead.contact_name },
+        { key: 'contact', label: 'Contact', render: (lead) => lead.contact_name },
+        { key: 'stage', label: 'Stage', render: (lead) => <StatusBadge value={(columns.find((column) => column.id === lead.status_id) ?? columns[0])?.label} /> },
+        { key: 'source', label: 'Source', render: (lead) => sourceOf(lead.source_id) ?? '—' },
+        { key: 'owner', label: 'Owner', render: (lead) => nameOf(lead.assigned_to) },
+        { key: 'value', label: 'Expected value', render: (lead) => formatInr(lead.estimated_value) },
+      ]} /> : <DndContext sensors={sensors} onDragStart={onDragStart} onDragCancel={() => setDraggingId(null)} onDragEnd={onDragEnd}>
+        <div className="lead-board">
           {columns.map((column, index) => {
             const cards = visible.filter((lead) => lead.status_id === column.id || (index === 0 && !columnIds.has(lead.status_id ?? '')))
             const value = cards.reduce((sum, lead) => sum + toPaise(lead.estimated_value), 0)
@@ -255,12 +270,9 @@ export function KanbanPage() {
                 leads={cards}
                 canWrite={canWrite}
                 busy={convert.isPending || move.isPending}
-                canDeleteStage={canManageStages && columns.length > 1}
                 onEdit={openLead}
-                onConvert={(lead) => convert.mutate(lead.id)}
-                onDeleteLead={setLeadToDelete}
-                onDeleteStage={askDeleteStage}
                 assigneeName={nameOf}
+                sourceName={sourceOf}
               />
             )
           })}
@@ -268,14 +280,14 @@ export function KanbanPage() {
         <DragOverlay dropAnimation={null} zIndex={80}>
           {dragging ? (
             <div className="panel cursor-grabbing p-3 text-sm shadow-lg">
-              <CardPreview lead={dragging} owner={nameOf(dragging.assigned_to)} />
+              <CardPreview lead={dragging} source={sourceOf(dragging.source_id)} />
             </div>
           ) : null}
         </DragOverlay>
-      </DndContext>
+      </DndContext>}
       <Modal title={editing ? 'Edit lead' : 'Add lead'} open={open} onClose={() => setOpen(false)}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Lead name" value={form.contact_name} onChange={(event) => setForm({ ...form, contact_name: event.target.value })} />
+          <Field label="Lead name" required value={form.contact_name} onChange={(event) => setForm({ ...form, contact_name: event.target.value })} />
           <Field label="Company" value={form.company_name} onChange={(event) => setForm({ ...form, company_name: event.target.value })} />
           <Field label="Mobile" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
           <Field label="Email" type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
@@ -300,25 +312,36 @@ export function KanbanPage() {
           <div className="flex items-end">
             <Button onClick={saveLead} disabled={saving}>{saving ? 'Saving…' : 'Save lead'}</Button>
             {editing && !editing.converted_customer_id ? <Button variant="secondary" className="ml-2" disabled={saving || convert.isPending} onClick={() => convert.mutate(editing.id, { onSuccess: () => setOpen(false) })}>Convert to customer</Button> : null}
+            {editing && !editing.converted_customer_id ? <Button variant="ghost" className="ml-2 text-danger" aria-label="Delete lead" onClick={() => { setOpen(false); setLeadToDelete(editing) }}><Trash2 size={16} /></Button> : null}
           </div>
         </div>
       </Modal>
-      <Modal title="Add pipeline stage" open={stageOpen} onClose={() => setStageOpen(false)}>
-        <div className="grid gap-3">
-          <Field label="Label" value={stage.label} onChange={(event) => setStage({ ...stage, label: event.target.value })} />
-          <Field label="Status key" value={stage.status_key} onChange={(event) => setStage({ ...stage, status_key: event.target.value })} />
-          <Button onClick={async () => {
+      <Modal title="Configure Kanban" open={stageOpen} onClose={() => setStageOpen(false)}>
+        <ul className="mb-4 divide-y divide-line rounded-lg border border-line">
+          {columns.map((column) => <li key={column.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+            <span>{column.label}{column.is_initial ? <span className="ml-2 text-xs text-muted">Initial stage</span> : null}</span>
+            {columns.length > 1 && column.status_key !== 'converted' ? <button type="button" className="icon-button text-danger" aria-label={`Delete ${column.label} stage`} onClick={() => { setStageOpen(false); askDeleteStage(column) }}><Trash2 size={15} /></button> : null}
+          </li>)}
+        </ul>
+        <form className="grid gap-3" onSubmit={async (event) => {
+            event.preventDefault()
             if (!leadGroup) return toast('Lead status group was not found', 'error')
+            setAddingStage(true)
             try {
-              await crmService.createStatus({ status_group_id: leadGroup.id, status_key: stage.status_key, label: stage.label, sort_order: columns.length + 1 })
+              await crmService.createStatus({ status_group_id: leadGroup.id, status_key: stage.status_key.trim(), label: stage.label.trim(), sort_order: (columns.at(-1)?.sort_order ?? 0) + 1 })
               toast('Stage added')
-              setStageOpen(false)
+              setStage({ label: '', status_key: '' })
               queryClient.invalidateQueries({ queryKey: ['statuses'] })
             } catch (error) {
               toast(apiError(error), 'error')
+            } finally {
+              setAddingStage(false)
             }
-          }}>Save stage</Button>
-        </div>
+          }}>
+          <Field label="Stage label" required value={stage.label} onChange={(event) => setStage({ ...stage, label: event.target.value })} />
+          <Field label="Status key" required value={stage.status_key} onChange={(event) => setStage({ ...stage, status_key: event.target.value })} />
+          <div><Button type="submit" disabled={addingStage || !stage.label.trim() || !stage.status_key.trim()}>Add stage</Button></div>
+        </form>
       </Modal>
       <ConfirmDialog
         open={Boolean(leadToDelete)}
@@ -330,93 +353,86 @@ export function KanbanPage() {
       />
       <Modal title="Delete stage" open={Boolean(stageToDelete)} onClose={() => { if (!deleting) setStageToDelete(null) }}>
         <p className="text-sm text-muted">
-          {stageLeadCount
-            ? `${stageLeadCount} lead${stageLeadCount === 1 ? '' : 's'} in ${stageToDelete?.label} will move to the stage you choose. The column is then removed.`
-            : `Delete the ${stageToDelete?.label ?? ''} stage?`}
+          Any leads in {stageToDelete?.label} will move to the selected stage.
         </p>
-        {stageLeadCount ? (
+        {stageToDelete ? (
           <div className="mt-3">
             <SelectField label="Move leads to" value={moveTo} onChange={(event) => setMoveTo(event.target.value)}>
-              {columns.filter((column) => column.id !== stageToDelete?.id).map((column) => <option key={column.id} value={column.id}>{column.label}</option>)}
+              {columns.filter((column) => column.id !== stageToDelete.id && column.status_key !== 'converted').map((column) => <option key={column.id} value={column.id}>{column.label}</option>)}
             </SelectField>
           </div>
         ) : null}
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="secondary" type="button" onClick={() => setStageToDelete(null)} disabled={deleting}>Cancel</Button>
-          <Button variant="danger" type="button" onClick={() => void confirmDeleteStage()} disabled={deleting}>{deleting ? 'Deleting…' : 'Delete stage'}</Button>
+          <Button variant="danger" type="button" onClick={() => void confirmDeleteStage()} disabled={deleting || !moveTo}>{deleting ? 'Deleting…' : 'Delete stage'}</Button>
         </div>
       </Modal>
     </div>
   )
 }
 
-function Column({ column, leads, count, value, canWrite, busy, canDeleteStage, onEdit, onConvert, onDeleteLead, onDeleteStage, assigneeName }: {
+function Column({ column, leads, count, value, canWrite, busy, onEdit, assigneeName, sourceName }: {
   column: StatusDefinition
   leads: Lead[]
   count: number
   value: string
   canWrite: boolean
   busy: boolean
-  canDeleteStage: boolean
   onEdit: (lead: Lead) => void
-  onConvert: (lead: Lead) => void
-  onDeleteLead: (lead: Lead) => void
-  onDeleteStage: (column: StatusDefinition) => void
   assigneeName: (id: string | null) => string
+  sourceName: (id: string | null) => string | undefined
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: column.id })
   return (
-    <section ref={setNodeRef} aria-label={column.label} className={`min-w-48 flex-1 basis-0 rounded-xl border p-2 ${isOver ? 'border-brand bg-brand/10' : 'border-line bg-(--surface-low)'}`}>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+    <section ref={setNodeRef} aria-label={column.label} className={`lead-column ${isOver ? 'lead-column-over' : ''}`}>
+      <div className="lead-column-header">
         <StatusBadge value={column.label} />
-        <span className="mr-auto whitespace-nowrap text-xs font-semibold">{value}</span>
-        <div className="flex items-center gap-2">
-          <span className="status status-neutral">{count}</span>
-          {canDeleteStage ? <button className="icon-button p-1 text-danger" type="button" aria-label={`Delete ${column.label} stage`} onClick={() => onDeleteStage(column)}><Trash2 size={12} /></button> : null}
-        </div>
+        <span className="mr-auto whitespace-nowrap font-semibold">{value}</span>
+        <span className="lead-count" aria-label={`${count} leads`}>{count}</span>
       </div>
-      <div className="space-y-2">{leads.map((lead) => <Card key={lead.id} lead={lead} canWrite={canWrite} busy={busy} onEdit={onEdit} onConvert={onConvert} onDelete={onDeleteLead} assigneeName={assigneeName} />)}</div>
+      <div className="grid gap-2">{leads.map((lead) => <Card key={lead.id} lead={lead} stage={column.status_key} canWrite={canWrite} busy={busy} onEdit={onEdit} owner={assigneeName(lead.assigned_to)} source={sourceName(lead.source_id)} />)}</div>
     </section>
   )
 }
 
-function Card({ lead, canWrite, busy, onEdit, onConvert, onDelete, assigneeName }: {
+function Card({ lead, stage, canWrite, busy, onEdit, owner, source }: {
   lead: Lead
+  stage: string
   canWrite: boolean
   busy: boolean
   onEdit: (lead: Lead) => void
-  onConvert: (lead: Lead) => void
-  onDelete: (lead: Lead) => void
-  assigneeName: (id: string | null) => string
+  owner: string
+  source?: string
 }) {
   const canDrag = canWrite && !lead.converted_customer_id && !busy
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: lead.id, disabled: !canDrag })
   return (
-    <article ref={setNodeRef} className={`panel rounded-lg p-2.5 text-sm ${isDragging ? 'opacity-40' : ''}`}>
+    <article ref={setNodeRef} className={`panel lead-card ${isDragging ? 'opacity-40' : ''}`}>
       <div className="flex items-start gap-1">
         <div className="min-w-0 flex-1">
-          {canWrite ? <button type="button" className="block w-full text-left hover:text-brand" onClick={() => onEdit(lead)}><CardPreview lead={lead} owner={assigneeName(lead.assigned_to)} /></button>
-            : <CardPreview lead={lead} owner={assigneeName(lead.assigned_to)} />}
+          {canWrite ? <button type="button" className="block w-full text-left hover:text-brand" onClick={() => onEdit(lead)}><CardPreview lead={lead} source={source} /></button>
+            : <CardPreview lead={lead} source={source} />}
         </div>
         {canDrag ? <button type="button" className="icon-button touch-none cursor-grab p-1 text-muted" {...listeners} {...attributes} aria-label={`Drag ${lead.contact_name}`}><GripVertical size={14} /></button> : null}
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2 text-xs font-semibold">
-        {lead.converted_customer_id ? <Link className="text-brand hover:underline" to={`/crm/customers?customer=${lead.converted_customer_id}`}>Open customer</Link> : null}
-        {canWrite && !lead.converted_customer_id ? <Link className="text-brand hover:underline" to={`/crm/activities?lead=${lead.id}`}>Log activity</Link> : null}
-        {canWrite && !lead.converted_customer_id ? <button className="text-brand hover:underline" type="button" disabled={busy} onClick={() => onConvert(lead)}>Convert</button> : null}
-        {canWrite && !lead.converted_customer_id ? <button className="ml-auto text-danger" type="button" aria-label={`Delete ${lead.contact_name}`} onClick={() => onDelete(lead)}><Trash2 size={13} /></button> : null}
+      <div className="lead-card-footer">
+        {lead.converted_customer_id ? <span className="text-success">Customer</span> : <span title={owner}>Owner: {owner}</span>}
+        {lead.converted_customer_id ? <Link className="text-brand hover:underline" to={`/crm/customers?customer=${lead.converted_customer_id}`}>Open</Link>
+          : stage === 'lost' ? <span>Closed</span>
+          : canWrite && (stage === 'qualified'
+            ? <Link className="text-brand hover:underline" to={`/crm/opportunities?lead=${lead.id}`}>Create deal</Link>
+            : <Link className="text-brand hover:underline" to={`/crm/activities?lead=${lead.id}&type=call`}>Log call</Link>)}
       </div>
     </article>
   )
 }
 
-function CardPreview({ lead, owner }: { lead: Lead; owner: string }) {
+function CardPreview({ lead, source }: { lead: Lead; source?: string }) {
   return (
     <>
-      <span className="block truncate font-semibold">{lead.company_name || lead.contact_name}</span>
-      <span className="block font-display font-semibold text-brand">{formatInr(lead.estimated_value)}</span>
-      {lead.company_name ? <span className="block truncate text-xs text-muted">{lead.contact_name}</span> : null}
-      <span className="block truncate text-xs text-muted">Owner: {owner}</span>
+      <span className="block truncate font-semibold" title={lead.company_name || lead.contact_name}>{lead.company_name || lead.contact_name}</span>
+      <span className="block font-mono text-xs text-brand">{formatInr(lead.estimated_value)}</span>
+      <span className="mt-1 block truncate text-xs text-muted">{[lead.contact_name, source].filter(Boolean).join(' · ')}</span>
     </>
   )
 }
@@ -440,6 +456,7 @@ export function OpportunitiesPage() {
   const session = useSession()
   const [params, setParams] = useSearchParams()
   const customerId = params.get('customer') ?? ''
+  const leadId = params.get('lead') ?? ''
   const canWrite = session.can('crm.write')
   const query = useQuery({ queryKey: ['opportunities', 'pipeline'], queryFn: crmService.pipeline })
   const leads = useQuery({ queryKey: ['leads', 'opportunity-picker'], queryFn: () => crmService.leads({ page_size: 100 }) })
@@ -451,7 +468,7 @@ export function OpportunitiesPage() {
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [form, setForm] = useState(() => ({ ...emptyOpportunity(), ...(customerId ? { party: 'customer' as const, party_id: customerId } : {}) }))
+  const [form, setForm] = useState(() => ({ ...emptyOpportunity(), party: customerId ? 'customer' : 'lead', party_id: customerId || leadId }))
   const stageGroup = groups.data?.items.find((group) => group.module_key === 'crm' && group.entity_key === 'opportunity')
   const stages = (statuses.data?.items ?? []).filter((item) => item.status_group_id === stageGroup?.id && item.is_active).sort((a, b) => a.sort_order - b.sort_order)
   const people = assignees.data ?? []
@@ -474,7 +491,7 @@ export function OpportunitiesPage() {
 
   const closeCreate = () => {
     setOpen(false)
-    if (customerId) setParams({}, { replace: true })
+    if (customerId || leadId) setParams({}, { replace: true })
   }
 
   const openCreate = () => {
@@ -539,17 +556,17 @@ export function OpportunitiesPage() {
           { key: 'owner_user_id', label: 'Owner', render: (item) => ownerName(item.owner_user_id) },
         ]}
       />
-      <Modal title="Add opportunity" open={canWrite && (open || Boolean(customerId))} onClose={closeCreate}>
+      <Modal title="Add opportunity" open={canWrite && (open || Boolean(customerId || leadId))} onClose={closeCreate}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Deal title" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
+          <Field label="Deal title" required value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
           <SelectField label="Linked to" value={form.party} onChange={(event) => setForm({ ...form, party: event.target.value as 'lead' | 'customer', party_id: '' })}>
             <option value="lead">Lead</option>
             <option value="customer">Customer</option>
           </SelectField>
           {form.party === 'lead' ? (
-            <LeadSelect label="Lead" value={form.party_id} onChange={(id) => setForm({ ...form, party_id: id })} />
+            <LeadSelect label="Lead" required value={form.party_id} onChange={(id) => setForm({ ...form, party_id: id })} />
           ) : (
-            <CustomerSelect label="Customer" value={form.party_id} onChange={(id) => setForm({ ...form, party_id: id })} />
+            <CustomerSelect label="Customer" required value={form.party_id} onChange={(id) => setForm({ ...form, party_id: id })} />
           )}
           <Field label="Expected value" value={form.expected_value} onChange={(event) => setForm({ ...form, expected_value: event.target.value })} />
           <Field label="Probability %" type="number" min={0} max={100} step="0.01" value={form.probability} onChange={(event) => setForm({ ...form, probability: event.target.value })} />
@@ -620,7 +637,7 @@ export function ActivitiesPage() {
           if (!action.trim()) return toast('Write the action', 'error')
           setSaving(true)
           try {
-            await crmService.createActivity({ activity_type: 'note', subject: action.trim(), ...(party === 'lead' ? { lead_id: leadId } : { customer_id: customerId }) })
+            await crmService.createActivity({ activity_type: party === 'lead' && params.get('type') === 'call' ? 'call' : 'note', subject: action.trim(), ...(party === 'lead' ? { lead_id: leadId } : { customer_id: customerId }) })
             setAction('')
             setLeadId('')
             setCustomerId('')

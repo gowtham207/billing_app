@@ -1,5 +1,7 @@
 import html2canvas from 'html2canvas'
 import { jsPDF } from 'jspdf'
+import type { BillPrintFormat } from '@/features/billing/printPreferences'
+import thermalStyles from './thermalPrint.css?inline'
 
 const SHEET_WIDTH = 794
 
@@ -63,15 +65,17 @@ export async function downloadSheet(filename: string) {
   }
 }
 
-export function printSheet(title: string) {
-  const source = document.getElementById('invoice-print')
+export function printSheet(title: string, format: BillPrintFormat = 'a4') {
+  const thermal = format !== 'a4'
+  const source = document.getElementById(thermal ? 'thermal-bill-print' : 'invoice-print')
   if (!source) return
   const frame = document.createElement('iframe')
   frame.setAttribute('title', title)
   frame.style.position = 'fixed'
   frame.style.left = '-12000px'
   frame.style.top = '0'
-  frame.style.width = `${SHEET_WIDTH}px`
+  const width = format === 'thermal-58' ? '58mm' : format === 'thermal-80' ? '80mm' : '190mm'
+  frame.style.width = width
   frame.style.height = '1123px'
   frame.style.border = '0'
   document.body.appendChild(frame)
@@ -81,13 +85,22 @@ export function printSheet(title: string) {
     frame.remove()
     return
   }
-  const styles = [...document.querySelectorAll('link[rel="stylesheet"], style')].map((node) => node.outerHTML).join('')
-  doc.open()
-  doc.write(`<!DOCTYPE html><html><head><title>${title}</title>${styles}<style>@page{size:A4;margin:10mm}html,body{width:${SHEET_WIDTH}px;margin:0;background:#fff}</style></head><body>${source.innerHTML}</body></html>`)
-  doc.close()
-  window.setTimeout(() => {
+  const styles = thermal ? thermalStyles : [...document.querySelectorAll('link[rel="stylesheet"], style')].map((node) => node.outerHTML).join('')
+  const page = thermal ? 'size:auto;margin:0' : 'size:A4;margin:10mm'
+  const print = async () => {
+    await doc.fonts?.ready
+    win.addEventListener('afterprint', () => frame.remove(), { once: true })
     win.focus()
-    win.print()
-    window.setTimeout(() => frame.remove(), 1000)
-  }, 400)
+    try {
+      win.print()
+    } finally {
+      window.setTimeout(() => frame.remove(), 60_000)
+    }
+  }
+  doc.open()
+  doc.write(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">${thermal ? `<style>${styles}</style>` : styles}<style>@page{${page}}html,body{width:${width};margin:0;background:#fff}</style></head><body></body></html>`)
+  doc.title = title
+  for (const child of source.children) doc.body.appendChild(doc.importNode(child, true))
+  win.addEventListener('load', () => void print(), { once: true })
+  doc.close()
 }

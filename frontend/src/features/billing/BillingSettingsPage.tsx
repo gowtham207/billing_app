@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Button, DataTable, Field, PageHeader, SelectField, useToast } from '@/components/common/ui'
 import { readExtras, writeExtras, type BillingExtras } from '@/features/billing/extras'
+import { billPrintFormats, readBillPrintFormat, saveBillPrintFormat, type BillPrintFormat } from '@/features/billing/printPreferences'
 import { useSession } from '@/hooks/session'
 import { apiError } from '@/services/api'
 import { billingService } from '@/services/billing.service'
@@ -10,6 +12,41 @@ import { organizationService } from '@/services/organization.service'
 const STANDARD_RATES = [0, 5, 12, 18, 28]
 
 export function BillingSettingsPage() {
+  const session = useSession()
+  const [params] = useSearchParams()
+  const printing = params.get('tab') === 'printing'
+  return <div className="space-y-4">
+    <PageHeader title="Billing settings" />
+    <nav className="flex flex-wrap gap-2 border-b border-line pb-2" aria-label="Billing settings tabs">
+      <Link to="/billing/settings" aria-current={printing ? undefined : 'page'} className={`rounded-lg px-3 py-2 text-sm font-semibold ${printing ? 'text-muted' : 'bg-(--brand-soft) text-ink'}`}>General</Link>
+      <Link to="/billing/settings?tab=printing" aria-current={printing ? 'page' : undefined} className={`rounded-lg px-3 py-2 text-sm font-semibold ${printing ? 'bg-(--brand-soft) text-ink' : 'text-muted'}`}>Bill printing</Link>
+    </nav>
+    {printing ? session.organizationId && <BillPrintingSettings key={session.organizationId} organizationId={session.organizationId} /> : <GeneralBillingSettings />}
+  </div>
+}
+
+function BillPrintingSettings({ organizationId }: { organizationId: string }) {
+  const toast = useToast()
+  const [format, setFormat] = useState(() => readBillPrintFormat(organizationId))
+
+  return <form className="panel max-w-xl space-y-4 p-4" onSubmit={(event) => {
+    event.preventDefault()
+    try {
+      saveBillPrintFormat(organizationId, format)
+      toast('Bill printing preference saved')
+    } catch {
+      toast('Unable to save the print preference in this browser', 'error')
+    }
+  }}>
+    <SelectField label="Paper format" required value={format} onChange={(event) => setFormat(event.target.value as BillPrintFormat)}>
+      {billPrintFormats.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+    </SelectField>
+    <p className="text-sm text-muted">This preference applies to bills printed for this organization from this browser. Select the matching printer and paper size in the print dialog.</p>
+    <Button type="submit">Save print settings</Button>
+  </form>
+}
+
+function GeneralBillingSettings() {
   const session = useSession()
   const toast = useToast()
   const queryClient = useQueryClient()
@@ -80,7 +117,6 @@ export function BillingSettingsPage() {
   if (!extras) return null
   return (
     <div className="space-y-4">
-      <PageHeader title="Billing settings" subtitle="Company profile, address, tax rates, and invoice defaults are saved through the API. UPI ID, PAN, and logo stay in this browser because the billing settings API does not have those fields yet." />
       <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); save.mutate() }}>
         <section className="grid gap-3 panel p-4 md:grid-cols-2">
           <h2 className="md:col-span-2 font-medium">Company / from address</h2>

@@ -3,31 +3,34 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --brand: #2563eb;
-  --navy: #102a43;
-  --electric: #3b82f6;
+  --brand: #06586d;
+  --navy: #13252c;
+  --electric: #0b6b81;
   --cyan: #38bdf8;
-  --canvas: #f8fafc;
+  --canvas: #f3f6f7;
   --surface: #ffffff;
-  --ink: #0f172a;
-  --muted: #64748b;
-  --line: #e2e8f0;
-  --success: #16a34a;
+  --ink: #17262e;
+  --muted: #526672;
+  --line: #dfe7eb;
+  --success: #147541;
   --warning: #f59e0b;
   --danger: #dc2626;
-  --brand-soft: rgb(37 99 235 / 0.1);
-  --sidebar: #102a43;
+  --brand-soft: rgb(6 88 109 / 0.09);
+  --sidebar: #11181c;
   color-scheme: light;
 }
 
 .dark {
-  --canvas: #07111c;
-  --surface: #102033;
+  --brand: #72d1e4;
+  --electric: #14667a;
+  --canvas: #10181d;
+  --surface: #19252b;
   --ink: #f8fafc;
   --muted: #94a3b8;
-  --line: #1e3a5f;
-  --brand-soft: rgb(59 130 246 / 0.18);
-  --sidebar: #071422;
+  --line: #30434b;
+  --success: #72d39b;
+  --brand-soft: rgb(114 209 228 / 0.13);
+  --sidebar: #0b1114;
   color-scheme: dark;
 }
 
@@ -56,14 +59,15 @@ body {
 
 .panel {
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  border-radius: 0.5rem;
   background: var(--surface);
+  box-shadow: 0 1px 2px rgb(20 39 48 / 0.05);
 }
 
 .control {
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: var(--surface);
+  border-radius: 0.375rem;
+  background: color-mix(in srgb, var(--canvas) 64%, var(--surface));
   color: var(--ink);
   outline: none;
 }
@@ -76,12 +80,12 @@ body {
 .data-table {
   overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  border-radius: 0.5rem;
   background: var(--surface);
 }
 
 .data-table thead {
-  background: color-mix(in srgb, var(--canvas) 70%, var(--surface));
+  background: color-mix(in srgb, var(--canvas) 82%, var(--surface));
   color: var(--muted);
 }
 
@@ -93,7 +97,7 @@ body {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  border-radius: 0.6rem;
+  border-radius: 0.375rem;
   padding: 0.5rem 0.7rem;
   color: #dbe7f3;
   font-size: 0.875rem;
@@ -101,7 +105,7 @@ body {
 }
 
 .nav-link:hover { background: rgb(255 255 255 / 0.07); color: white; }
-.nav-link.active { background: rgb(37 99 235 / 0.34); color: white; box-shadow: inset 3px 0 0 var(--cyan); }
+.nav-link.active { background: #07596e; color: white; }
 
 .status {
   display: inline-flex;
@@ -126,7 +130,7 @@ body {
   font-weight: 600;
   white-space: nowrap;
 }
-.chip-org { background: rgb(37 99 235 / 0.1); color: var(--brand); }
+.chip-org { background: var(--brand-soft); color: var(--brand); }
 .chip-branch { background: rgb(22 163 74 / 0.12); color: var(--success); }
 .dark .status-warning { color: var(--warning); }
 
@@ -137,3 +141,40 @@ body {
   padding: 0.65rem 0.75rem;
   font-size: 0.875rem;
 }
+
+.dark button.bg-brand { background: #07596e; }
+.dark button.bg-brand:hover { background: var(--electric); }
+
+.metric-card:hover { border-color: var(--brand); }
+.metric-icon {
+  display: grid;
+  width: 1.8rem;
+  height: 1.8rem;
+  flex: none;
+  place-items: center;
+  border-radius: 0.375rem;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.billing-chart {
+  background: repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px 2.5rem) top / 100% calc(10rem + 1px) no-repeat;
+}
+
+.panel > .data-table {
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+
+.admin-modal {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: calc(100% - 2rem);
+  max-height: calc(100% - 2rem);
+  overflow-y: auto;
+  color: var(--ink);
+  box-shadow: 0 8px 30px rgb(18 37 48 / 0.22);
+}
+
+.admin-modal::backdrop { background: rgb(20 34 42 / 0.25); }

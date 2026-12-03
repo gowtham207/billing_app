@@ -39,12 +39,16 @@ export function Button({ variant = 'primary', className = '', ...props }: Button
   return <button className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold motion-safe:transition motion-safe:duration-100 motion-safe:ease-out disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]} ${className}`} {...props} />
 }
 
+export function FieldLabel({ label, required }: { label: string; required?: boolean }) {
+  return <span className="mb-1 block text-muted">{label}{required ? <span className="ml-1 font-semibold text-danger" aria-hidden="true">*</span> : null}</span>
+}
+
 export function Field({ label, type, className = '', ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
   const [visible, setVisible] = useState(false)
   const password = type === 'password'
   return (
     <label className="block text-sm">
-      <span className="mb-1 block text-muted">{label}</span>
+      <FieldLabel label={label} required={props.required} />
       <span className="relative block">
         <input className={`control w-full px-3 py-2 ${password ? 'pr-10' : ''} ${className}`} type={password && visible ? 'text' : type} {...props} />
         {password ? (
@@ -60,7 +64,7 @@ export function Field({ label, type, className = '', ...props }: InputHTMLAttrib
 export function TextArea({ label, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string }) {
   return (
     <label className="block text-sm">
-      <span className="mb-1 block text-muted">{label}</span>
+      <FieldLabel label={label} required={props.required} />
       <textarea className="control w-full px-3 py-2" {...props} />
     </label>
   )
@@ -69,7 +73,7 @@ export function TextArea({ label, ...props }: TextareaHTMLAttributes<HTMLTextAre
 export function SelectField({ label, children, ...props }: SelectHTMLAttributes<HTMLSelectElement> & { label: string }) {
   return (
     <label className="block text-sm">
-      <span className="mb-1 block text-muted">{label}</span>
+      <FieldLabel label={label} required={props.required} />
       <select className="control w-full px-3 py-2" {...props}>{children}</select>
     </label>
   )
@@ -90,13 +94,13 @@ export function Modal({ title, open, onClose, children, wide = false }: { title:
   )
 }
 
-export function ConfirmDialog({ open, title, message, onConfirm, onClose, confirmLabel = 'Confirm', dismissLabel = 'Cancel' }: { open: boolean; title: string; message: string; onConfirm: () => void; onClose: () => void; confirmLabel?: string; dismissLabel?: string }) {
+export function ConfirmDialog({ open, title, message, onConfirm, onClose, confirmLabel = 'Confirm', dismissLabel = 'Cancel', busy = false }: { open: boolean; title: string; message: string; onConfirm: () => void; onClose: () => void; confirmLabel?: string; dismissLabel?: string; busy?: boolean }) {
   return (
-    <Modal title={title} open={open} onClose={onClose}>
+    <Modal title={title} open={open} onClose={() => { if (!busy) onClose() }}>
       <p className="text-sm text-muted">{message}</p>
       <div className="mt-4 flex justify-end gap-2">
-        <Button variant="secondary" onClick={onClose}>{dismissLabel}</Button>
-        <Button variant="danger" onClick={onConfirm}>{confirmLabel}</Button>
+        <Button variant="secondary" disabled={busy} onClick={onClose}>{dismissLabel}</Button>
+        <Button variant="danger" disabled={busy} aria-busy={busy} onClick={onConfirm}>{confirmLabel}</Button>
       </div>
     </Modal>
   )

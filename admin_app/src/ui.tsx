@@ -1,5 +1,5 @@
-import { Eye, EyeOff, X } from 'lucide-react'
-import { createContext, useContext, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
+import { Eye, EyeOff, LoaderCircle, X } from 'lucide-react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 
 const ToastContext = createContext<(message: string, tone?: 'ok' | 'error') => void>(() => undefined)
 
@@ -24,14 +24,21 @@ export function useToast() {
   return useContext(ToastContext)
 }
 
-export function Button({ variant = 'primary', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' | 'ghost' }) {
+export function Button({ variant = 'primary', className = '', pendingLabel, disabled, children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: 'primary' | 'secondary' | 'danger' | 'ghost'
+  pendingLabel?: string
+}) {
   const styles = {
     primary: 'bg-brand text-white hover:bg-electric',
     secondary: 'control text-ink hover:bg-brand/10',
     danger: 'bg-danger text-white',
     ghost: 'text-ink hover:bg-brand/10',
   }
-  return <button className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]} ${className}`} {...props} />
+  return (
+    <button className={`inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]} ${className}`} {...props} disabled={disabled || Boolean(pendingLabel)} aria-busy={pendingLabel ? true : props['aria-busy']}>
+      {pendingLabel ? <><LoaderCircle size={16} className="shrink-0 motion-safe:animate-spin" aria-hidden="true" />{pendingLabel}</> : children}
+    </button>
+  )
 }
 
 export function Field({ label, type, className = '', ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
@@ -65,7 +72,7 @@ export function PageHeader({ title, subtitle, children }: { title: string; subti
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold">{title}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         {subtitle ? <p className="mt-1 text-sm text-muted">{subtitle}</p> : null}
       </div>
       <div className="flex flex-wrap gap-2">{children}</div>
@@ -104,16 +111,26 @@ export function DataTable<T>({ columns, rows, empty, rowKey }: {
 }
 
 export function Modal({ title, open, onClose, children, wide = false }: { title: string; open: boolean; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const heading = useId()
+  useEffect(() => {
+    const element = dialog.current
+    if (open && element && !element.open) element.showModal()
+    return () => element?.close()
+  }, [open])
+
   if (!open) return null
   return (
-    <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-navy/40 p-4">
-      <div className={`panel my-8 w-full ${wide ? 'max-w-2xl' : 'max-w-lg'}`}>
+    <dialog ref={dialog} aria-labelledby={heading} className={`admin-modal panel ${wide ? 'max-w-2xl' : 'max-w-md'}`} onCancel={(event) => { event.preventDefault(); onClose() }} onClick={(event) => {
+      if (event.target !== event.currentTarget) return
+      const bounds = event.currentTarget.getBoundingClientRect()
+      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) onClose()
+    }}>
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
-          <h2 className="font-semibold">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <h2 id={heading} className="font-semibold">{title}</h2>
+          <button className="rounded p-1 text-muted hover:bg-brand/10" type="button" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
         <div className="p-4">{children}</div>
-      </div>
-    </div>
+    </dialog>
   )
 }

@@ -26,8 +26,9 @@ export const invoiceService = {
 }
 
 export const paymentService = {
-  list: (page = 1) => api.get<Page<Payment>>('/billing/payments', { params: { page, page_size: 20 } }).then((response) => response.data),
+  list: (page = 1, customerId?: string) => api.get<Page<Payment>>('/billing/payments', { params: { page, page_size: 20, customer_id: customerId || undefined } }).then((response) => response.data),
   create: (body: Record<string, unknown>) => api.post<Payment>('/billing/payments', body).then((response) => response.data),
+  delete: (id: string) => api.delete(`/billing/payments/${id}`),
   allocate: (id: string, invoiceId: string, amount: string) =>
     api.post(`/billing/payments/${id}/allocate`, { allocations: [{ invoice_id: invoiceId, amount }] }).then((response) => response.data),
 }

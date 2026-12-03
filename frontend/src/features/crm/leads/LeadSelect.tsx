@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
+import { FieldLabel } from '@/components/common/ui'
 import { crmService } from '@/services/crm.service'
 import type { Lead } from '@/types/api'
 
@@ -70,11 +71,12 @@ export function LeadSelect({ value, onChange, label, placeholder = 'Search leads
 
   return (
     <label className="block text-sm">
-      {label ? <span className="mb-1 block text-muted">{label}</span> : null}
+      {label ? <FieldLabel label={label} required={required} /> : null}
       <div className="relative" ref={box}>
         <input
           className="control w-full px-3 py-2"
           role="combobox"
+          aria-required={required}
           aria-expanded={open}
           aria-autocomplete="list"
           autoComplete="off"

@@ -20,7 +20,7 @@ export function bindSession(reader: TokenReader, writer: TokenWriter, end: Sessi
 
 api.interceptors.request.use((config) => {
   const { accessToken } = readTokens()
-  if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`
+  if (accessToken && !config.headers.has('Authorization')) config.headers.Authorization = `Bearer ${accessToken}`
   return config
 })
 
@@ -30,7 +30,7 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const original = error.config
-    if (!original || original.url?.includes('/auth/refresh') || original._retry || error.response?.status !== 401) {
+    if (!original || ['/auth/login', '/auth/refresh'].includes(original.url) || original.skipSessionRefresh || original._retry || error.response?.status !== 401) {
       return Promise.reject(error)
     }
     const { refreshToken } = readTokens()

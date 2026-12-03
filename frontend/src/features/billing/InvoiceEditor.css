@@ -1,0 +1,46 @@
+.bill-editor { container-type: inline-size; }
+
+.bill-editor-grid,
+.bill-editor-fields {
+  display: grid;
+  gap: .75rem;
+  align-items: start;
+}
+
+.bill-editor-fields label { min-width: 0; font-size: .75rem; }
+.bill-editor-fields .control { min-width: 0; padding: .375rem .5rem; }
+.bill-editor-fields input[type="date"] { width: 100%; }
+
+.panel > .bill-items-table {
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 .75rem .75rem;
+}
+
+.bill-items-table table { min-width: 24rem; }
+.bill-items-table :is(th, td) { padding: .5rem .375rem; }
+.bill-items-table :is(th, td):first-child { padding-inline-start: .875rem; }
+.bill-items-table :is(th, td):last-child { padding-inline-end: .75rem; }
+
+.bill-item-number {
+  padding: .125rem;
+  border: 1px solid transparent;
+  border-radius: .25rem;
+  text-align: right;
+}
+
+.bill-item-number:is(:hover, :focus-visible) { border-color: var(--line); }
+.bill-item-number:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.bill-editor-details summary { list-style: none; }
+.bill-editor-details summary::-webkit-details-marker { display: none; }
+.bill-editor-details[open] summary svg { transform: rotate(180deg); }
+.bill-editor-summary button { padding-block: .375rem; }
+
+@container (min-width: 24rem) {
+  .bill-editor-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container (min-width: 41rem) {
+  .bill-editor-grid { grid-template-columns: minmax(0, 2fr) minmax(12rem, 1fr); }
+  .bill-editor-fields { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, .65fr); gap: .5rem; }
+  .bill-editor-summary { position: sticky; top: 4.25rem; }
+}

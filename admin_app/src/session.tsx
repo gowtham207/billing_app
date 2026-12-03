@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { adminApi, bindSession, type AdminAccount } from '@/api'
 
 type Session = {
@@ -12,7 +12,7 @@ type SessionValue = Session & {
   ready: boolean
   theme: 'light' | 'dark'
   setTheme: (theme: 'light' | 'dark') => void
-  login: (email: string, password: string) => Promise<void>
+  login: (email: string, password: string, remember?: boolean) => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -22,20 +22,37 @@ const empty: Session = { accessToken: '', refreshToken: '', organizationId: null
 const SessionContext = createContext<SessionValue | null>(null)
 
 function readStored(): Session {
-  const raw = localStorage.getItem(STORAGE)
+  const raw = sessionStorage.getItem(STORAGE) ?? localStorage.getItem(STORAGE)
   if (!raw) return empty
-  return { ...empty, ...JSON.parse(raw) }
+  try {
+    return { ...empty, ...JSON.parse(raw) }
+  } catch {
+    return empty
+  }
+}
+
+function storeSession(next: Session, remember: boolean) {
+  if (!next.accessToken) {
+    sessionStorage.removeItem(STORAGE)
+    localStorage.removeItem(STORAGE)
+    return
+  }
+
+  const storage = remember ? localStorage : sessionStorage
+  const other = remember ? sessionStorage : localStorage
+  storage.setItem(STORAGE, JSON.stringify(next))
+  other.removeItem(STORAGE)
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
+  const rememberSession = useRef(!sessionStorage.getItem(STORAGE))
   const [session, setSession] = useState<Session>(readStored)
   const [ready, setReady] = useState(false)
   const [theme, setTheme] = useState<'light' | 'dark'>(() => (localStorage.getItem(THEME) === 'dark' ? 'dark' : 'light'))
 
   const persist = (next: Session) => {
     setSession(next)
-    if (!next.accessToken) localStorage.removeItem(STORAGE)
-    else localStorage.setItem(STORAGE, JSON.stringify(next))
+    storeSession(next, rememberSession.current)
   }
 
   useEffect(() => {
@@ -71,20 +88,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     ready,
     theme,
     setTheme,
-    login: async (email, password) => {
+    login: async (email, password, remember = false) => {
       const tokens = await adminApi.login(email, password)
+      rememberSession.current = remember
       persist({
         accessToken: tokens.access_token,
         refreshToken: tokens.refresh_token,
-        organizationId: tokens.organization_id,
-        user: tokens.user ?? null,
-      })
-      const me = await adminApi.me()
-      persist({
-        accessToken: tokens.access_token,
-        refreshToken: tokens.refresh_token,
-        organizationId: tokens.organization_id,
-        user: me.user,
+        organizationId: tokens.organization_id ?? null,
+        user: tokens.user,
       })
     },
     logout: async () => {

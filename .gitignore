@@ -15,6 +15,7 @@ __pycache__/
 .coverage
 .coverage.*
 htmlcov/
+node-compile-cache
 
 # Node dependencies, builds, and coverage
 node_modules/

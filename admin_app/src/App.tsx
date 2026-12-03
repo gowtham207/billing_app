@@ -8,6 +8,7 @@ import { LoginPage } from '@/pages/LoginPage'
 import { OrganizationPage } from '@/pages/OrganizationPage'
 import { OrganizationsPage } from '@/pages/OrganizationsPage'
 import { PermissionsPage } from '@/pages/PermissionsPage'
+import { PaymentAuditPage } from '@/pages/PaymentAuditPage'
 import { UsersPage } from '@/pages/UsersPage'
 
 function Guard({ children }: { children: ReactNode }) {
@@ -28,6 +29,7 @@ export function App() {
         <Route path="users" element={<UsersPage />} />
         <Route path="admins" element={<AdminsPage />} />
         <Route path="permissions" element={<PermissionsPage />} />
+        <Route path="payment-audit" element={<PaymentAuditPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

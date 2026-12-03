@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, ConfirmDialog, DataTable, Field, Modal, PageHeader, SelectField, StatusBadge, TextArea, useToast } from '@/components/common/ui'
@@ -13,6 +13,7 @@ import { organizationService } from '@/services/organization.service'
 import { formatInr, toPaise } from '@/utils/money'
 import { blankCustomer, CustomerFormFields, saveCustomer } from '@/features/crm/customers/customerForm'
 import { CustomerSelect } from '@/features/crm/customers/CustomerSelect'
+import type { Payment } from '@/types/api'
 
 const reports = [
   ['sales', 'Sales'],
@@ -95,12 +96,28 @@ export function PaymentsPage() {
   const session = useSession()
   const toast = useToast()
   const queryClient = useQueryClient()
-  const query = useQuery({ queryKey: ['payments'], queryFn: () => paymentService.list() })
+  const [page, setPage] = useState(1)
+  const [filterCustomerId, setFilterCustomerId] = useState('')
+  const query = useQuery({ queryKey: ['payments', session.organizationId, page, filterCustomerId], queryFn: () => paymentService.list(page, filterCustomerId) })
+  const pageCount = Math.max(1, Math.ceil((query.data?.total ?? 0) / (query.data?.page_size ?? 20)))
+  const [deletingPayment, setDeletingPayment] = useState<Payment | null>(null)
+  const removePayment = useMutation({
+    mutationFn: (payment: Payment) => paymentService.delete(payment.id),
+    onSuccess: async () => {
+      setDeletingPayment(null)
+      if (page > 1 && query.data?.items.length === 1) setPage(page - 1)
+      toast('Payment deleted')
+      await Promise.all(
+        ['payments', 'invoices', 'invoices-for-payment', 'invoice', 'invoice-payments', 'outstanding', 'recent-invoices', 'report']
+          .map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+      )
+    },
+    onError: (error) => toast(apiError(error), 'error'),
+  })
   const customers = useQuery({ queryKey: ['customers-all'], queryFn: () => customerService.list({ page_size: 100 }) })
   const invoices = useQuery({ queryKey: ['invoices-for-payment'], queryFn: () => invoiceService.list(1, 100) })
   const statuses = useQuery({ queryKey: ['statuses'], queryFn: crmService.statuses })
   const [customerId, setCustomerId] = useState('')
-  const [filterCustomerId, setFilterCustomerId] = useState('')
   const [invoiceId, setInvoiceId] = useState('')
   const [amount, setAmount] = useState('')
   const cancelledIds = new Set((statuses.data?.items ?? []).filter((status) => status.status_key === 'cancelled' || status.status_key === 'canceled').map((status) => status.id))
@@ -167,11 +184,11 @@ export function PaymentsPage() {
         />
       </Modal>
       <div className="mb-3 max-w-xs">
-        <CustomerSelect value={filterCustomerId} onChange={setFilterCustomerId} allowEmpty emptyLabel="All customers" placeholder="Search customers" />
+        <CustomerSelect value={filterCustomerId} onChange={(id) => { setFilterCustomerId(id); setPage(1) }} allowEmpty emptyLabel="All customers" placeholder="Search customers" />
       </div>
       <DataTable
-        rows={(query.data?.items ?? []).filter((payment) => !filterCustomerId || payment.customer_id === filterCustomerId)}
-        empty="No payments yet."
+        rows={query.data?.items ?? []}
+        empty={query.isError ? apiError(query.error) : query.isPending ? 'Loading payments…' : 'No payments found.'}
         rowKey={(payment) => payment.id}
         columns={[
           { key: 'payment_no', label: 'Payment', render: (payment) => payment.payment_no },
@@ -181,7 +198,26 @@ export function PaymentsPage() {
           { key: 'amount', label: 'Amount', render: (payment) => formatInr(payment.amount) },
           { key: 'reference_no', label: 'Reference', render: (payment) => payment.reference_no || '—' },
           { key: 'payment_status', label: 'Status', render: (payment) => <StatusBadge value={payment.payment_status} /> },
+          ...(session.can('billing.write') ? [{
+            key: 'actions',
+            label: 'Actions',
+            render: (payment: Payment) => <Button variant="ghost" className="text-danger" disabled={removePayment.isPending} onClick={() => setDeletingPayment(payment)}>Delete</Button>,
+          }] : []),
         ]}
+      />
+      {(page > 1 || pageCount > 1) && <div className="mt-3 flex items-center justify-end gap-3 text-sm">
+        <Button variant="secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button>
+        <span>Page {page} of {Math.max(page, pageCount)}</span>
+        <Button variant="secondary" disabled={page >= pageCount} onClick={() => setPage(page + 1)}>Next</Button>
+      </div>}
+      <ConfirmDialog
+        open={deletingPayment !== null}
+        title="Delete payment"
+        message={`Delete payment ${deletingPayment?.payment_no ?? ''}? Any invoice allocations will be reversed and the deletion will appear in the admin audit log.`}
+        confirmLabel={removePayment.isPending ? 'Deleting…' : 'Delete payment'}
+        busy={removePayment.isPending}
+        onClose={() => setDeletingPayment(null)}
+        onConfirm={() => { if (deletingPayment && !removePayment.isPending) removePayment.mutate(deletingPayment) }}
       />
     </div>
   )

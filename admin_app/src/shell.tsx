@@ -1,4 +1,4 @@
-import { Building2, KeyRound, LayoutDashboard, LogOut, Moon, Shield, Sun, Users } from 'lucide-react'
+import { Building2, ClipboardList, KeyRound, LayoutDashboard, LogOut, Moon, Shield, Sun, Users } from 'lucide-react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useSession } from '@/session'
 
@@ -8,6 +8,7 @@ const links = [
   { to: '/users', label: 'Workspace users', icon: Users, end: false },
   { to: '/admins', label: 'Administrators', icon: Shield, end: false },
   { to: '/permissions', label: 'Permissions', icon: KeyRound, end: false },
+  { to: '/payment-audit', label: 'Payment audit log', icon: ClipboardList, end: false },
 ]
 
 export function Shell() {
@@ -15,8 +16,8 @@ export function Shell() {
   const navigate = useNavigate()
   return (
     <div className="min-h-screen bg-canvas md:flex">
-      <aside className="bg-sidebar text-white md:min-h-screen md:w-64">
-        <div className="flex items-center gap-3 px-4 py-4">
+      <aside className="flex flex-col bg-sidebar text-white md:sticky md:top-0 md:h-screen md:w-52 md:shrink-0">
+        <div className="flex items-center gap-2.5 border-b border-white/10 px-4 py-4">
           <svg width="36" height="36" viewBox="0 0 64 64" aria-hidden="true">
             <rect width="64" height="64" rx="16" fill="#102A43" />
             <path d="M30 50 41.5 24l6.2 9.2 4.8-7.4L58 50Z" fill="#2563EB" stroke="#FFFFFF" strokeWidth="2.2" strokeLinejoin="round" />
@@ -28,16 +29,17 @@ export function Shell() {
             <p className="text-xs text-white/60">Admin console</p>
           </div>
         </div>
-        <nav className="flex gap-1 overflow-x-auto px-2 pb-3 md:block md:space-y-1 md:px-2">
+        <nav aria-label="Admin console" className="flex gap-1 overflow-x-auto px-2 py-3 md:block md:space-y-1 md:px-3">
           {links.map((link) => (
             <NavLink key={link.to} to={link.to} end={link.end} className={({ isActive }) => `nav-link whitespace-nowrap ${isActive ? 'active' : ''}`}>
               <link.icon size={16} /> {link.label}
             </NavLink>
           ))}
         </nav>
+        <p className="mt-auto hidden border-t border-white/10 px-4 py-3 text-xs text-white/55 md:block">Platform administration</p>
       </aside>
       <div className="min-w-0 flex-1">
-        <header className="flex items-center justify-end gap-2 border-b border-line bg-surface px-4 py-3">
+        <header className="flex min-h-12 items-center justify-end gap-2 border-b border-line bg-surface px-4 sm:px-6">
           <span className="mr-auto truncate text-sm text-muted">{session.user?.email}</span>
           <button className="rounded-lg p-2 hover:bg-brand/10" aria-label="Toggle theme" onClick={() => session.setTheme(session.theme === 'dark' ? 'light' : 'dark')}>
             {session.theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
@@ -46,7 +48,7 @@ export function Shell() {
             <LogOut size={16} /> Sign out
           </button>
         </header>
-        <main className="p-4 md:p-6"><Outlet /></main>
+        <main className="mx-auto max-w-[100rem] p-4 sm:p-6"><Outlet /></main>
       </div>
     </div>
   )

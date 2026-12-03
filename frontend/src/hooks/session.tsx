@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { bindSession } from '@/services/api'
 import { authService } from '@/services/auth.service'
 import type { MeResponse, Membership, User } from '@/types/api'
@@ -24,7 +24,7 @@ type SessionContextValue = Session & {
   setBranchId: (id: string) => void
   skipBranch: () => void
   can: (permission: string) => boolean
-  login: (email: string, password: string) => Promise<MeResponse>
+  login: (email: string, password: string, remember?: boolean) => Promise<MeResponse>
   logout: () => Promise<void>
   switchOrganization: (organizationId: string) => Promise<void>
   refreshProfile: () => Promise<void>
@@ -48,20 +48,39 @@ const empty: Session = {
 const SessionContext = createContext<SessionContextValue | null>(null)
 
 function readStored(): Session {
-  const raw = localStorage.getItem(STORAGE)
+  const raw = sessionStorage.getItem(STORAGE) ?? localStorage.getItem(STORAGE)
   if (!raw) return empty
-  return { ...empty, ...JSON.parse(raw) }
+  try {
+    return { ...empty, ...JSON.parse(raw) }
+  } catch {
+    return empty
+  }
+}
+
+function storeSession(next: Session, remember: boolean) {
+  if (!next.accessToken) {
+    sessionStorage.removeItem(STORAGE)
+    localStorage.removeItem(STORAGE)
+    return
+  }
+
+  const storage = remember ? localStorage : sessionStorage
+  const other = remember ? sessionStorage : localStorage
+  storage.setItem(STORAGE, JSON.stringify(next))
+  other.removeItem(STORAGE)
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
+  const rememberSession = useRef(!sessionStorage.getItem(STORAGE))
   const [session, setSession] = useState<Session>(readStored)
+  const currentSession = useRef(session)
   const [ready, setReady] = useState(false)
   const [theme, setThemeState] = useState<'light' | 'dark'>(() => (localStorage.getItem(THEME) === 'dark' ? 'dark' : 'light'))
 
   const persist = (next: Session) => {
+    currentSession.current = next
     setSession(next)
-    if (!next.accessToken) localStorage.removeItem(STORAGE)
-    else localStorage.setItem(STORAGE, JSON.stringify(next))
+    storeSession(next, rememberSession.current)
   }
 
   useEffect(() => {
@@ -71,14 +90,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     bindSession(
-      () => ({ accessToken: session.accessToken || null, refreshToken: session.refreshToken || null }),
-      (tokens) => {
-        setSession((current) => {
-          const next = { ...current, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, organizationId: tokens.organizationId }
-          localStorage.setItem(STORAGE, JSON.stringify(next))
-          return next
-        })
-      },
+      () => ({ accessToken: currentSession.current.accessToken || null, refreshToken: currentSession.current.refreshToken || null }),
+      (tokens) => persist({ ...currentSession.current, ...tokens }),
       () => persist(empty),
     )
   }, [session.accessToken, session.refreshToken])
@@ -102,18 +115,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refreshProfile = async () => {
     const me = await authService.me()
     applyWorkspace(me)
-    setSession((current) => {
-      const next = {
-        ...current,
-        user: me.user,
-        organizationId: me.organization_id,
-        organizations: me.organizations,
-        permissions: me.permissions,
-        roles: me.roles,
-        modules: me.modules ?? null,
-      }
-      localStorage.setItem(STORAGE, JSON.stringify(next))
-      return next
+    persist({
+      ...currentSession.current,
+      user: me.user,
+      organizationId: me.organization_id,
+      organizations: me.organizations,
+      permissions: me.permissions,
+      roles: me.roles,
+      modules: me.modules ?? null,
     })
   }
 
@@ -128,24 +137,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const acceptTokens = async (tokens: { access_token: string; refresh_token: string; organization_id: string | null; user?: User }) => {
-    const sameOrganization = Boolean(tokens.organization_id) && tokens.organization_id === session.organizationId
-    persist({
-      ...session,
-      accessToken: tokens.access_token,
-      refreshToken: tokens.refresh_token,
-      organizationId: tokens.organization_id,
-      branchId: sameOrganization ? session.branchId : null,
-      branchChosen: sameOrganization ? session.branchChosen : false,
-      user: tokens.user ?? session.user,
-    })
-    const me = await authService.me()
+    const me = await authService.me(tokens.access_token)
+    const previous = currentSession.current
+    const sameOrganization = Boolean(me.organization_id) && me.organization_id === previous.organizationId
     applyWorkspace(me)
     persist({
       accessToken: tokens.access_token,
       refreshToken: tokens.refresh_token,
       organizationId: me.organization_id,
-      branchId: sameOrganization ? session.branchId : null,
-      branchChosen: sameOrganization ? session.branchChosen : false,
+      branchId: sameOrganization ? previous.branchId : null,
+      branchChosen: sameOrganization ? previous.branchChosen : false,
       user: me.user,
       permissions: me.permissions,
       roles: me.roles,
@@ -169,7 +170,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setBranchId: (branchId) => persist({ ...session, branchId, branchChosen: true }),
       skipBranch: () => persist({ ...session, branchId: null, branchChosen: true }),
       can: (permission) => allows({ permissions: session.permissions, roles: session.roles, platformAdmin: Boolean(session.user?.is_platform_admin), modules: session.modules }, permission),
-      login: async (email, password) => acceptTokens(await authService.login(email, password)),
+      login: async (email, password, remember = true) => {
+        const tokens = await authService.login(email, password)
+        rememberSession.current = remember
+        return acceptTokens(tokens)
+      },
       logout: async () => {
         if (session.refreshToken) await authService.logout(session.refreshToken).catch(() => undefined)
         persist(empty)

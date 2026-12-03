@@ -177,7 +177,42 @@ export type AdminAccount = {
   created_at: string
 }
 
+export type AdminOverview = {
+  organizations: {
+    id: string
+    name: string
+    status: string
+    members: number
+    billing: { currency: string; invoices: number; total: string }[]
+  }[]
+  modules: { name: string; enabled: number }[]
+  users: number
+  administrators: number
+}
+
+export type PaymentDeletion = {
+  id: string
+  organization_id: string | null
+  organization_name: string | null
+  actor_email: string | null
+  payment_id: string | null
+  deleted_at: string
+  payment: {
+    payment_no: string
+    payment_date: string
+    amount: string
+    currency: string
+    status: string
+    customer_id: string
+    reference_no: string | null
+    allocations: { invoice_id?: string; purchase_invoice_id?: string; invoice_no?: string; amount: string }[]
+  } | null
+}
+
 export const adminApi = {
+  paymentDeletions: (page: number, organizationId: string) =>
+    api.get<Page<PaymentDeletion>>('/admin/payment-deletions', { params: { page, organization_id: organizationId || undefined } }).then((response) => response.data),
+  overview: (days: number) => api.get<AdminOverview>('/admin/overview', { params: { days } }).then((response) => response.data),
   login: (email: string, password: string) => api.post('/admin/auth/login', { email, password }).then((response) => response.data),
   me: () => api.get<{ user: AdminAccount }>('/admin/auth/me').then((response) => response.data),
   logout: (refreshToken: string) => api.post('/admin/auth/logout', { refresh_token: refreshToken }).catch(() => undefined),

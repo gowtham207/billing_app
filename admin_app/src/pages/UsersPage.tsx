@@ -1,14 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Building2, MapPin, Pencil, Search, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Building2, MapPin, Pencil, Plus, Search } from 'lucide-react'
+import { useState } from 'react'
 import { adminApi, apiError, type MembershipMap, type User } from '@/api'
-import { Button, Field, Modal, SelectField, useToast } from '@/ui'
+import { Button, Field, Modal, PageHeader, SelectField, useToast } from '@/ui'
 
 const emptyCreate = { full_name: '', email: '', password: '', phone: '' }
 
 type OrgPick = { organization_id: string; role_id: string; branch_id: string }
+import { usePendingAction } from '@/usePendingAction'
 
 export function UsersPage() {
+  const createUser = usePendingAction()
+  const assignAccess = usePendingAction()
   const toast = useToast()
   const queryClient = useQueryClient()
   const [q, setQ] = useState('')
@@ -21,28 +24,11 @@ export function UsersPage() {
   const [editForm, setEditForm] = useState({ full_name: '', email: '', phone: '', password: '', is_active: true })
   const [assigning, setAssigning] = useState<User | null>(null)
   const [assignOrgs, setAssignOrgs] = useState<OrgPick[]>([])
-  const createBox = useRef<HTMLDivElement>(null)
 
   const users = useQuery({ queryKey: ['admin-users', q], queryFn: () => adminApi.users(q) })
   const organizations = useQuery({ queryKey: ['admin-orgs'], queryFn: () => adminApi.organizations() })
   const memberships = useQuery({ queryKey: ['admin-memberships'], queryFn: adminApi.memberships })
   const filterBranches = useQuery({ queryKey: ['admin-branches', organizationFilter], enabled: Boolean(organizationFilter), queryFn: () => adminApi.branches(organizationFilter) })
-
-  useEffect(() => {
-    if (!creating) return
-    const close = (event: MouseEvent) => {
-      if (!createBox.current?.contains(event.target as Node)) setCreating(false)
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setCreating(false)
-    }
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [creating])
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['admin-users'] })
@@ -86,62 +72,62 @@ export function UsersPage() {
 
   return (
     <div className="space-y-4">
+      <PageHeader title="Workspace users" subtitle="Manage workspace accounts and their organization access.">
+        <Button onClick={() => { setCreateForm(emptyCreate); setCreateOrgs([]); setCreating(true) }}><Plus size={16} /> Create user</Button>
+      </PageHeader>
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative min-w-56 flex-1">
           <Search className="pointer-events-none absolute top-2.5 left-3 text-muted" size={16} />
-          <input className="control w-full py-2 pr-3 pl-9 text-sm" placeholder="Search by name or email..." value={q} onChange={(event) => setQ(event.target.value)} />
+          <input className="control w-full py-2 pr-3 pl-9 text-sm" aria-label="Search workspace users" placeholder="Search by name or email" value={q} onChange={(event) => setQ(event.target.value)} />
         </label>
         <label className="relative">
           <Building2 className="pointer-events-none absolute top-2.5 left-3 text-muted" size={16} />
-          <select className="control appearance-none py-2 pr-8 pl-9 text-sm" value={organizationFilter} onChange={(event) => { setOrganizationFilter(event.target.value); setBranchFilter('') }}>
+          <select className="control appearance-none py-2 pr-8 pl-9 text-sm" aria-label="Filter by organization" value={organizationFilter} onChange={(event) => { setOrganizationFilter(event.target.value); setBranchFilter('') }}>
             <option value="">All organisations</option>
             {(organizations.data?.items ?? []).map((organization) => <option key={organization.id} value={organization.id}>{organization.display_name}</option>)}
           </select>
         </label>
         <label className="relative">
           <MapPin className="pointer-events-none absolute top-2.5 left-3 text-muted" size={16} />
-          <select className="control appearance-none py-2 pr-8 pl-9 text-sm" value={branchFilter} onChange={(event) => setBranchFilter(event.target.value)}>
+          <select className="control appearance-none py-2 pr-8 pl-9 text-sm" aria-label="Filter by branch" value={branchFilter} onChange={(event) => setBranchFilter(event.target.value)}>
             <option value="">All branches</option>
             {branchChoices.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </label>
-        <div className="relative ml-auto" ref={createBox}>
-          <Button aria-expanded={creating} aria-haspopup="dialog" onClick={() => { setCreateForm(emptyCreate); setCreateOrgs([]); setCreating((open) => !open) }}>Create user</Button>
-          {creating ? (
-            <div className="panel absolute top-full right-0 z-30 mt-2 w-[min(36rem,calc(100vw-2rem))] shadow-xl" role="dialog" aria-label="Create user">
-              <div className="flex items-center justify-between border-b border-line px-4 py-3">
-                <h2 className="font-semibold">Create user</h2>
-                <button type="button" aria-label="Close" onClick={() => setCreating(false)}><X size={18} /></button>
-              </div>
-              <form className="grid max-h-[min(32rem,70vh)] gap-3 overflow-y-auto p-4" onSubmit={async (event) => {
-                event.preventDefault()
-                try {
-                  const created = await adminApi.createUser({
-                    full_name: createForm.full_name,
-                    email: createForm.email,
-                    password: createForm.password,
-                    phone: createForm.phone || undefined,
-                  })
-                  await saveOrganisations(created.id, createOrgs)
-                  setCreating(false)
-                  toast(createOrgs.length > 1 ? `User created in ${createOrgs.length} organisations` : 'Workspace user created')
-                  refresh()
-                } catch (error) {
-                  toast(apiError(error), 'error')
-                }
-              }}>
-                <Field label="Name" value={createForm.full_name} onChange={(event) => setCreateForm({ ...createForm, full_name: event.target.value })} required />
-                <Field label="Email" type="email" value={createForm.email} onChange={(event) => setCreateForm({ ...createForm, email: event.target.value })} required />
-                <Field label="Password" type="password" value={createForm.password} onChange={(event) => setCreateForm({ ...createForm, password: event.target.value })} required minLength={8} />
-                <Field label="Phone" value={createForm.phone} onChange={(event) => setCreateForm({ ...createForm, phone: event.target.value })} />
-                <OrgChecklist selected={createOrgs} onChange={setCreateOrgs} />
-                <p className="text-xs text-muted">The role on each organisation decides which modules this user can open.</p>
-                <div className="flex justify-end"><Button type="submit">Create user</Button></div>
-              </form>
-            </div>
-          ) : null}
-        </div>
       </div>
+
+      <Modal title="Add workspace user" open={creating} onClose={() => { if (!createUser.pending) setCreating(false) }}>
+        <form className="grid gap-3" aria-busy={createUser.pending} onSubmit={(event) => {
+          event.preventDefault()
+          void createUser.run(async () => {
+            try {
+              const created = await adminApi.createUser({
+                full_name: createForm.full_name,
+                email: createForm.email,
+                password: createForm.password,
+                phone: createForm.phone || undefined,
+              })
+              await saveOrganisations(created.id, createOrgs)
+              setCreating(false)
+              toast(createOrgs.length > 1 ? `User created in ${createOrgs.length} organisations` : 'Workspace user created')
+              refresh()
+            } catch (error) {
+              toast(apiError(error), 'error')
+            }
+          })
+        }}>
+          <Field label="Name" value={createForm.full_name} onChange={(event) => setCreateForm({ ...createForm, full_name: event.target.value })} required />
+          <Field label="Email" type="email" value={createForm.email} onChange={(event) => setCreateForm({ ...createForm, email: event.target.value })} required />
+          <Field label="Password" type="password" value={createForm.password} onChange={(event) => setCreateForm({ ...createForm, password: event.target.value })} required minLength={8} />
+          <Field label="Phone" value={createForm.phone} onChange={(event) => setCreateForm({ ...createForm, phone: event.target.value })} />
+          <OrgChecklist selected={createOrgs} onChange={setCreateOrgs} />
+          <p className="text-xs text-muted">The role on each organisation decides which modules this user can open.</p>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" disabled={createUser.pending} onClick={() => setCreating(false)}>Cancel</Button>
+            <Button type="submit" pendingLabel={createUser.pending ? 'Creating user…' : undefined}>Create user</Button>
+          </div>
+        </form>
+      </Modal>
 
       <div className="data-table">
         <table className="min-w-full text-left text-sm">
@@ -230,18 +216,20 @@ export function UsersPage() {
         </form>
       </Modal>
 
-      <Modal title={assigning ? `Assign access · ${assigning.full_name}` : 'Assign access'} wide open={assigning !== null} onClose={() => setAssigning(null)}>
-        <form className="space-y-4" onSubmit={async (event) => {
+      <Modal title={assigning ? `Assign access · ${assigning.full_name}` : 'Assign access'} wide open={assigning !== null} onClose={() => { if (!assignAccess.pending) setAssigning(null) }}>
+        <form className="space-y-4" aria-busy={assignAccess.pending} onSubmit={(event) => {
           event.preventDefault()
           if (!assigning || assignOrgs.length === 0) return
-          try {
-            await saveOrganisations(assigning.id, assignOrgs)
-            setAssignOrgs([])
-            toast(assignOrgs.length === 1 ? 'Organisation assigned' : `${assignOrgs.length} organisations assigned`)
-            refresh()
-          } catch (error) {
-            toast(apiError(error), 'error')
-          }
+          void assignAccess.run(async () => {
+            try {
+              await saveOrganisations(assigning.id, assignOrgs)
+              setAssignOrgs([])
+              toast(assignOrgs.length === 1 ? 'Organisation assigned' : `${assignOrgs.length} organisations assigned`)
+              refresh()
+            } catch (error) {
+              toast(apiError(error), 'error')
+            }
+          })
         }}>
           <CurrentAccess userId={assigning?.id ?? ''} rows={activeMaps} onRemove={async (row) => {
             try {
@@ -257,7 +245,7 @@ export function UsersPage() {
             onChange={setAssignOrgs}
             disabledIds={activeMaps.filter((row) => row.user_id === assigning?.id).map((row) => row.organization_id)}
           />
-          <Button type="submit" disabled={assignOrgs.length === 0}>
+          <Button type="submit" pendingLabel={assignAccess.pending ? 'Assigning access…' : undefined} disabled={assignOrgs.length === 0}>
             {assignOrgs.length > 1 ? `Add ${assignOrgs.length} organisations` : 'Add organisation'}
           </Button>
         </form>

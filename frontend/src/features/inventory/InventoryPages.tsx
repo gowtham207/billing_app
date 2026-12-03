@@ -249,7 +249,7 @@ export function ProductDetailPage() {
           { key: 'variant_name', label: 'Name', render: (item) => item.variant_name },
         ]}
       />
-      <form className="flex flex-wrap gap-2" onSubmit={async (event) => {
+      <form className="flex flex-wrap items-end gap-2" onSubmit={async (event) => {
         event.preventDefault()
         try {
           await productService.addVariant(id, { product_id: id, ...variant })
@@ -259,8 +259,8 @@ export function ProductDetailPage() {
           toast(apiError(error), 'error')
         }
       }}>
-        <input className="control px-3 py-2 text-sm" placeholder="Variant name" value={variant.variant_name} onChange={(event) => setVariant({ ...variant, variant_name: event.target.value })} required />
-        <input className="control px-3 py-2 text-sm" placeholder="Variant SKU" value={variant.variant_sku} onChange={(event) => setVariant({ ...variant, variant_sku: event.target.value })} required />
+        <Field label="Variant name" value={variant.variant_name} onChange={(event) => setVariant({ ...variant, variant_name: event.target.value })} required />
+        <Field label="Variant SKU" value={variant.variant_sku} onChange={(event) => setVariant({ ...variant, variant_sku: event.target.value })} required />
         <Button type="submit">Add variant</Button>
       </form>
     </div>

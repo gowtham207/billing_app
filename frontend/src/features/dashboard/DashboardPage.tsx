@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 import { Archive, ReceiptText, TriangleAlert, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { DataTable, Skeleton } from '@/components/common/ui'
+import { Button, DataTable, Skeleton } from '@/components/common/ui'
 import { useSession } from '@/hooks/session'
+import { apiError } from '@/services/api'
 import { dashboardService } from '@/services/dashboard.service'
 import type { Invoice } from '@/types/api'
 import { formatInr, fromPaise, toPaise } from '@/utils/money'
@@ -35,10 +36,10 @@ function paymentStatus(invoice: Invoice, today: string) {
 export function DashboardPage() {
   const session = useSession()
   const [period, setPeriod] = useState<Period>('This month')
-  const billing = session.can('billing.read')
-  const crm = session.can('crm.read')
-  const inventoryAccess = session.can('inventory.read')
   const org = session.organizationId
+  const billing = Boolean(org && session.can('billing.read'))
+  const crm = Boolean(org && session.can('crm.read'))
+  const inventoryAccess = Boolean(org && session.can('inventory.read'))
   const sales = useQuery({ queryKey: ['sales-summary', org], queryFn: dashboardService.sales, enabled: billing })
   const outstanding = useQuery({ queryKey: ['outstanding', org], queryFn: dashboardService.outstanding, enabled: billing })
   const customers = useQuery({ queryKey: ['customer-summary', org], queryFn: dashboardService.customers, enabled: crm })
@@ -48,6 +49,11 @@ export function DashboardPage() {
   const recentCustomers = useQuery({ queryKey: ['recent-customers', org], queryFn: dashboardService.recentCustomers, enabled: crm })
   const activities = useQuery({ queryKey: ['recent-activities', org], queryFn: dashboardService.recentActivities, enabled: crm })
   const products = useQuery({ queryKey: ['top-products', org], queryFn: dashboardService.topProducts, enabled: billing })
+  const failedRequests = [
+    ...(billing ? [sales, outstanding, chart, invoices, products] : []),
+    ...(crm ? [customers, recentCustomers, activities] : []),
+    ...(inventoryAccess ? [inventory] : []),
+  ].filter((query) => query.isError)
 
   const now = new Date()
   const today = localDate(now)
@@ -87,6 +93,15 @@ export function DashboardPage() {
           </div>
         ) : null}
       </div>
+
+      {!org && <p className="panel p-4 text-sm text-muted">Your account has no active workspace organization. Ask your administrator to check your membership.</p>}
+      {org && !billing && !crm && !inventoryAccess && <p className="panel p-4 text-sm text-muted">Your account needs billing, CRM, or inventory access to see dashboard data.</p>}
+      {failedRequests.length > 0 && (
+        <div role="alert" className="panel flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+          <p>Some dashboard data could not load. {apiError(failedRequests[0].error)}</p>
+          <Button variant="secondary" onClick={() => { void Promise.all(failedRequests.map((query) => query.refetch())) }}>Retry</Button>
+        </div>
+      )}
 
       {billing ? <div className="dashboard-metrics">
         <Metric label="Total sales" value={total == null ? '—' : formatInr(total)} to="/billing"

@@ -3,8 +3,12 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { adminApi, apiError, type Branch, type Member, type Permission, type Role, type WorkspaceSettings } from '@/api'
 import { Button, DataTable, Field, PageHeader, SelectField, StatusBadge, useToast } from '@/ui'
+import { usePendingAction } from '@/usePendingAction'
 
 export function OrganizationPage() {
+  const createBranch = usePendingAction()
+  const inviteMember = usePendingAction()
+  const createRole = usePendingAction()
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const toast = useToast()
@@ -60,21 +64,23 @@ export function OrganizationPage() {
       <WorkspaceSettingsPanel id={id} />
       <section className="space-y-3">
         <h2 className="font-semibold">Branches</h2>
-        <form className="flex flex-wrap gap-2" onSubmit={async (event) => {
+        <form className="flex flex-wrap gap-2" aria-busy={createBranch.pending} onSubmit={(event) => {
           event.preventDefault()
-          try {
-            await adminApi.createBranch(id, branch)
-            setBranch({ code: '', name: '', phone: '' })
-            toast('Branch created')
-            refresh()
-          } catch (error) {
-            toast(apiError(error), 'error')
-          }
+          void createBranch.run(async () => {
+            try {
+              await adminApi.createBranch(id, branch)
+              setBranch({ code: '', name: '', phone: '' })
+              toast('Branch created')
+              refresh()
+            } catch (error) {
+              toast(apiError(error), 'error')
+            }
+          })
         }}>
           <Field label="Code" value={branch.code} onChange={(event) => setBranch({ ...branch, code: event.target.value })} required />
           <Field label="Name" value={branch.name} onChange={(event) => setBranch({ ...branch, name: event.target.value })} required />
           <Field label="Phone" value={branch.phone} onChange={(event) => setBranch({ ...branch, phone: event.target.value })} />
-          <Button className="self-end" type="submit">Add branch</Button>
+          <Button className="self-end" type="submit" pendingLabel={createBranch.pending ? 'Adding branch…' : undefined}>Add branch</Button>
         </form>
         <DataTable
           rows={branches.data ?? []}
@@ -92,22 +98,24 @@ export function OrganizationPage() {
       </section>
       <section className="space-y-3">
         <h2 className="font-semibold">Users</h2>
-        <form className="flex flex-wrap gap-2" onSubmit={async (event) => {
+        <form className="flex flex-wrap gap-2" aria-busy={inviteMember.pending} onSubmit={(event) => {
           event.preventDefault()
-          try {
-            const created = await adminApi.inviteMember(id, { ...member, password: member.password || undefined })
-            setMember({ email: '', full_name: '', password: '' })
-            setNotice(created.temporary_password ? `Temporary password for ${member.email}: ${created.temporary_password}` : 'User invited.')
-            toast('User invited')
-            refresh()
-          } catch (error) {
-            toast(apiError(error), 'error')
-          }
+          void inviteMember.run(async () => {
+            try {
+              const created = await adminApi.inviteMember(id, { ...member, password: member.password || undefined })
+              setMember({ email: '', full_name: '', password: '' })
+              setNotice(created.temporary_password ? `Temporary password for ${member.email}: ${created.temporary_password}` : 'User invited.')
+              toast('User invited')
+              refresh()
+            } catch (error) {
+              toast(apiError(error), 'error')
+            }
+          })
         }}>
           <Field label="Name" value={member.full_name} onChange={(event) => setMember({ ...member, full_name: event.target.value })} />
           <Field label="Email" type="email" value={member.email} onChange={(event) => setMember({ ...member, email: event.target.value })} required />
           <Field label="Password" type="password" value={member.password} onChange={(event) => setMember({ ...member, password: event.target.value })} />
-          <Button className="self-end" type="submit">Add user</Button>
+          <Button className="self-end" type="submit" pendingLabel={inviteMember.pending ? 'Adding user…' : undefined}>Add user</Button>
         </form>
         <DataTable
           rows={members.data ?? []}
@@ -124,20 +132,22 @@ export function OrganizationPage() {
       </section>
       <section className="space-y-3">
         <h2 className="font-semibold">Roles</h2>
-        <form className="flex flex-wrap gap-2" onSubmit={async (event) => {
+        <form className="flex flex-wrap gap-2" aria-busy={createRole.pending} onSubmit={(event) => {
           event.preventDefault()
-          try {
-            await adminApi.createRole(id, role)
-            setRole({ role_key: '', name: '' })
-            toast('Role created')
-            refresh()
-          } catch (error) {
-            toast(apiError(error), 'error')
-          }
+          void createRole.run(async () => {
+            try {
+              await adminApi.createRole(id, role)
+              setRole({ role_key: '', name: '' })
+              toast('Role created')
+              refresh()
+            } catch (error) {
+              toast(apiError(error), 'error')
+            }
+          })
         }}>
           <Field label="Role name" value={role.name} onChange={(event) => setRole({ ...role, name: event.target.value })} required />
           <Field label="Role key" value={role.role_key} onChange={(event) => setRole({ ...role, role_key: event.target.value })} required />
-          <Button className="self-end" type="submit">Add role</Button>
+          <Button className="self-end" type="submit" pendingLabel={createRole.pending ? 'Adding role…' : undefined}>Add role</Button>
         </form>
         <DataTable
           rows={roles.data?.items ?? []}
