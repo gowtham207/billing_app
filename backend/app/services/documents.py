@@ -37,7 +37,7 @@ from app.models import (
     StockTransferItem,
     SupplierPayment,
 )
-from app.services.common import allocate_number, apply_movement, ensure_mutable, get_scoped, money, quantity, set_status, status_key
+from app.services.common import allocate_number, apply_movement, audit, ensure_mutable, get_scoped, money, quantity, set_status, status_key
 
 
 def _header_totals(lines: list[dict], *, price_key: str, discount_key: str = "discount_amount", tax_key: str = "tax_amount", shipping=0):
@@ -723,19 +723,21 @@ def record_payment(db: Session, ctx: Context, *, direction: str, body) -> Paymen
 
 
 def allocate_customer_payment(db: Session, ctx: Context, payment: Payment, allocations: list) -> Payment:
+    payment = get_scoped(db, Payment, payment.id, ctx.organization_id, lock=True)
     if payment.payment_direction != "in":
         raise HTTPException(status_code=422, detail="Only incoming payments can be allocated to invoices")
+    if payment.payment_status in {"refunded", "void"}:
+        raise HTTPException(status_code=409, detail="Refunded or void payments cannot be allocated")
     already = sum(
         row.amount_applied
         for row in db.scalars(select(InvoicePayment).where(InvoicePayment.payment_id == payment.id)).all()
     )
     remaining = money(payment.amount - already)
-    for allocation in allocations:
+    for allocation in sorted(allocations, key=lambda item: item.invoice_id):
         amount = money(allocation.amount)
         if amount > remaining:
             raise HTTPException(status_code=422, detail="Allocation exceeds the unapplied payment")
-        invoice = get_scoped(db, SalesInvoice, allocation.invoice_id, ctx.organization_id)
-        db.refresh(invoice)
+        invoice = get_scoped(db, SalesInvoice, allocation.invoice_id, ctx.organization_id, lock=True)
         if status_key(db, invoice.status_id) in {"cancelled", "canceled"}:
             raise HTTPException(status_code=409, detail="Cancelled invoices cannot receive a payment")
         if amount > invoice.balance_due:
@@ -756,19 +758,21 @@ def allocate_customer_payment(db: Session, ctx: Context, payment: Payment, alloc
 
 
 def allocate_supplier_payment(db: Session, ctx: Context, payment: Payment, allocations: list) -> Payment:
+    payment = get_scoped(db, Payment, payment.id, ctx.organization_id, lock=True)
     if payment.payment_direction != "out":
         raise HTTPException(status_code=422, detail="Only outgoing payments can be allocated to supplier invoices")
+    if payment.payment_status in {"refunded", "void"}:
+        raise HTTPException(status_code=409, detail="Refunded or void payments cannot be allocated")
     already = sum(
         row.amount_applied
         for row in db.scalars(select(SupplierPayment).where(SupplierPayment.payment_id == payment.id)).all()
     )
     remaining = money(payment.amount - already)
-    for allocation in allocations:
+    for allocation in sorted(allocations, key=lambda item: item.purchase_invoice_id):
         amount = money(allocation.amount)
         if amount > remaining:
             raise HTTPException(status_code=422, detail="Allocation exceeds the unapplied payment")
-        invoice = get_scoped(db, PurchaseInvoice, allocation.purchase_invoice_id, ctx.organization_id)
-        db.refresh(invoice)
+        invoice = get_scoped(db, PurchaseInvoice, allocation.purchase_invoice_id, ctx.organization_id, lock=True)
         if amount > invoice.balance_due:
             raise HTTPException(status_code=422, detail="Allocation exceeds the supplier invoice balance")
         db.add(
@@ -786,17 +790,59 @@ def allocate_supplier_payment(db: Session, ctx: Context, payment: Payment, alloc
     return payment
 
 
+def _reverse_payment_allocations(db: Session, payment: Payment) -> list[dict]:
+    reversed_allocations = []
+    for allocation_model, invoice_model, id_field, number_field in (
+        (InvoicePayment, SalesInvoice, "invoice_id", "invoice_no"),
+        (SupplierPayment, PurchaseInvoice, "purchase_invoice_id", "purchase_invoice_no"),
+    ):
+        allocations = db.scalars(
+            select(allocation_model)
+            .where(allocation_model.organization_id == payment.organization_id, allocation_model.payment_id == payment.id)
+            .order_by(getattr(allocation_model, id_field))
+        ).all()
+        for allocation in allocations:
+            invoice_id = getattr(allocation, id_field)
+            invoice = get_scoped(db, invoice_model, invoice_id, payment.organization_id, lock=True)
+            if invoice.amount_paid < allocation.amount_applied:
+                raise HTTPException(status_code=409, detail="An invoice's paid amount is lower than the payment allocation")
+            invoice.amount_paid = money(invoice.amount_paid - allocation.amount_applied)
+            reversed_allocations.append({
+                id_field: str(invoice_id),
+                "invoice_no": getattr(invoice, number_field),
+                "amount": str(allocation.amount_applied),
+            })
+            db.delete(allocation)
+    return reversed_allocations
+
+
+def delete_customer_payment(db: Session, ctx: Context, payment_id) -> None:
+    payment = get_scoped(db, Payment, payment_id, ctx.organization_id, lock=True)
+    if payment.payment_direction != "in":
+        raise HTTPException(status_code=404, detail="Customer payment not found")
+    allocations = _reverse_payment_allocations(db, payment)
+    audit(db, ctx, "delete", "payments", payment.id, before_data={
+        "payment_no": payment.payment_no,
+        "payment_date": payment.payment_date.isoformat(),
+        "amount": str(payment.amount),
+        "currency": payment.currency.strip(),
+        "status": payment.payment_status,
+        "customer_id": str(payment.customer_id),
+        "reference_no": payment.reference_no,
+        "actor_email": ctx.user.email,
+        "allocations": allocations,
+    })
+    # Remove the links before deleting the referenced payment.
+    db.flush()
+    db.delete(payment)
+    db.flush()
+
+
 def refund_payment(db: Session, ctx: Context, payment: Payment) -> Payment:
+    payment = get_scoped(db, Payment, payment.id, ctx.organization_id, lock=True)
     if payment.payment_status == "refunded":
         raise HTTPException(status_code=409, detail="Payment is already refunded")
-    for allocation in db.scalars(select(InvoicePayment).where(InvoicePayment.payment_id == payment.id)).all():
-        invoice = db.get(SalesInvoice, allocation.invoice_id)
-        invoice.amount_paid = money(invoice.amount_paid - allocation.amount_applied)
-        db.delete(allocation)
-    for allocation in db.scalars(select(SupplierPayment).where(SupplierPayment.payment_id == payment.id)).all():
-        invoice = db.get(PurchaseInvoice, allocation.purchase_invoice_id)
-        invoice.amount_paid = money(invoice.amount_paid - allocation.amount_applied)
-        db.delete(allocation)
+    _reverse_payment_allocations(db, payment)
     payment.payment_status = "refunded"
     db.flush()
     db.refresh(payment)

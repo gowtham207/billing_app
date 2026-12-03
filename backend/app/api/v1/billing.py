@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response as RawResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -71,6 +71,7 @@ from app.services.documents import (
     create_quotation,
     create_return,
     create_sales_order,
+    delete_customer_payment,
     delete_quotation,
     delete_sales_order,
     post_invoice,
@@ -347,8 +348,22 @@ def invoice_outstanding(id: uuid.UUID, db: Session = Depends(get_db), ctx: Conte
 
 
 @router.get("/payments", tags=["Billing - Invoices & Payments"])
-def list_payments(page: int = 1, page_size: int = 20, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    rows = db.scalars(select(Payment).where(Payment.organization_id == ctx.organization_id, Payment.payment_direction == "in").order_by(Payment.created_at.desc())).all()
+def list_payments(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    customer_id: uuid.UUID | None = None,
+    db: Session = Depends(get_db),
+    ctx: Context = Depends(require_org),
+):
+    filters = [Payment.organization_id == ctx.organization_id, Payment.payment_direction == "in"]
+    if customer_id is not None:
+        filters.append(Payment.customer_id == customer_id)
+    total = db.scalar(select(func.count()).select_from(Payment).where(*filters))
+    rows = db.scalars(
+        select(Payment).where(*filters)
+        .order_by(Payment.created_at.desc(), Payment.id.desc())
+        .offset((page - 1) * page_size).limit(page_size)
+    ).all()
     payload = []
     for row in rows:
         data = PaymentRead.model_validate(row).model_dump(mode="json")
@@ -361,7 +376,7 @@ def list_payments(page: int = 1, page_size: int = 20, db: Session = Depends(get_
                 invoices.append({"id": str(invoice.id), "invoice_no": invoice.invoice_no, "amount_applied": link.amount_applied})
         data["invoices"] = invoices
         payload.append(data)
-    return _page(payload, page, page_size)
+    return {"items": payload, "total": total, "page": page, "page_size": page_size}
 
 
 @router.post("/payments", response_model=PaymentRead, status_code=201, tags=["Billing - Invoices & Payments"])
@@ -381,6 +396,13 @@ def record_payment_in(db, ctx, body):
 @router.get("/payments/{id}", response_model=PaymentRead, tags=["Billing - Invoices & Payments"])
 def get_payment(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     return get_scoped(db, Payment, id, ctx.organization_id)
+
+
+@router.delete("/payments/{id}", status_code=204, tags=["Billing - Invoices & Payments"])
+def delete_payment(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
+    require_write(ctx, P)
+    delete_customer_payment(db, ctx, id)
+    return RawResponse(status_code=204)
 
 
 @router.post("/payments/{id}/allocate", tags=["Billing - Invoices & Payments"])

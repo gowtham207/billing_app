@@ -32,7 +32,7 @@ def quantity(value) -> Decimal:
     return Decimal(str(value or 0)).quantize(QTY, rounding=ROUND_HALF_UP)
 
 
-def audit(db: Session, ctx: Context | None, action: str, entity_type: str, entity_id: uuid.UUID | None) -> None:
+def audit(db: Session, ctx: Context | None, action: str, entity_type: str, entity_id: uuid.UUID | None, *, before_data: dict | None = None) -> None:
     if ctx is None:
         return
     db.add(
@@ -42,6 +42,7 @@ def audit(db: Session, ctx: Context | None, action: str, entity_type: str, entit
             action=action,
             entity_type=entity_type,
             entity_id=entity_id,
+            before_data=before_data,
         )
     )
 
@@ -74,8 +75,16 @@ def paginate(
     return {"items": rows, "total": total, "page": page, "page_size": page_size}
 
 
-def get_scoped(db: Session, model, object_id, organization_id):
-    obj = db.get(model, object_id)
+def get_scoped(db: Session, model, object_id, organization_id, *, lock: bool = False):
+    if lock:
+        obj = db.scalar(
+            select(model)
+            .where(model.id == object_id, model.organization_id == organization_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    else:
+        obj = db.get(model, object_id)
     if obj is None:
         raise HTTPException(status_code=404, detail="Not found")
     if organization_id is not None and hasattr(obj, "organization_id") and obj.organization_id != organization_id:

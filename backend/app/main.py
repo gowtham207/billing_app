@@ -10,6 +10,8 @@ from app.core.config import settings
 from app.core.deps import get_db
 import uvicorn
 
+
+
 app = FastAPI(title=settings.app_name, version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
@@ -61,7 +63,7 @@ async def data_error(_request: Request, _exc: DataError):
 async def programming_error(_request: Request, exc: ProgrammingError):
     message = str(getattr(exc, "orig", exc))
     if "does not exist" in message or "organizations_for_user" in message:
-        detail = "Database extras are missing. Apply database/app_extras.sql."
+        detail = "Database schema is incomplete. Apply the backend Alembic migrations."
     else:
         detail = "Database request failed"
     return JSONResponse(status_code=500, content={"detail": detail})

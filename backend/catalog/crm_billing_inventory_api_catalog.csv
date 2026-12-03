@@ -232,6 +232,7 @@ Billing - Invoices & Payments,GET,/api/v1/billing/invoices/{id}/outstanding,Get 
 Billing - Invoices & Payments,GET,/api/v1/billing/payments,List customer payments,Core
 Billing - Invoices & Payments,POST,/api/v1/billing/payments,Record customer payment,Core
 Billing - Invoices & Payments,GET,/api/v1/billing/payments/{id},Get payment details,Core
+Billing - Invoices & Payments,DELETE,/api/v1/billing/payments/{id},Delete customer payment and reverse invoice allocations,Core
 Billing - Invoices & Payments,POST,/api/v1/billing/payments/{id}/allocate,Allocate payment to invoices,Core
 Billing - Invoices & Payments,POST,/api/v1/billing/payments/{id}/refund,Record payment refund,Core
 Billing - Invoices & Payments,GET,/api/v1/billing/customers/{customer_id}/outstanding,Get customer outstanding balance,Core

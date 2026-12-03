@@ -6,14 +6,14 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import set_organization
 from app.core.deps import Context, get_db, require_admin
 from app.core.security import create_admin_token, hash_password, hash_token, new_token, verify_password
-from app.models import Branch, MemberBranch, MemberRole, Organization, OrganizationMember, Permission, Role, RolePermission, User
+from app.models import AuditLog, Branch, MemberBranch, MemberRole, Organization, OrganizationMember, Permission, Role, RolePermission, SalesInvoice, User
 from app.models.extras import AdminSession, AdminUser
 from app.schemas.generated import (
     BranchCreate,
@@ -97,6 +97,95 @@ def _owner(db: Session, ctx: Context, body: AdminOrganizationCreate) -> tuple[Us
         db.add(user)
         db.flush()
     return user, temporary_password
+
+
+@router.get("/overview")
+def overview(
+    days: int = Query(30, ge=1, le=90),
+    db: Session = Depends(get_db),
+    ctx: Context = Depends(require_admin),
+):
+    from app.services.reports import not_cancelled
+    from app.services.workspace import features
+
+    end = datetime.now(timezone.utc).date()
+    start = end - timedelta(days=days - 1)
+    organizations = db.scalars(select(Organization).order_by(Organization.display_name, Organization.id)).all()
+    modules = {}
+    rows = []
+    for organization in organizations:
+        set_organization(db, organization.id)
+        members = db.scalar(select(func.count()).select_from(OrganizationMember).where(
+            OrganizationMember.organization_id == organization.id,
+            OrganizationMember.member_status == "active",
+        ))
+        for feature in features(db, organization.id):
+            module = modules.setdefault(feature["key"], {"name": feature["name"], "enabled": 0})
+            module["enabled"] += int(feature["enabled"])
+        invoices = db.execute(
+            select(SalesInvoice.currency, func.count(), func.sum(SalesInvoice.grand_total))
+            .where(
+                SalesInvoice.organization_id == organization.id,
+                SalesInvoice.invoice_date.between(start, end),
+                not_cancelled(organization.id),
+            )
+            .group_by(SalesInvoice.currency)
+            .order_by(SalesInvoice.currency)
+        ).all()
+        rows.append({
+            "id": organization.id,
+            "name": organization.display_name,
+            "status": organization.status,
+            "members": members,
+            "billing": [{"currency": currency.strip(), "invoices": count, "total": str(total)} for currency, count, total in invoices],
+        })
+    set_organization(db, None)
+    return {
+        "organizations": rows,
+        "modules": list(modules.values()),
+        "users": db.scalar(select(func.count()).select_from(User)),
+        "administrators": db.scalar(select(func.count()).select_from(AdminUser).where(AdminUser.is_active.is_(True))),
+    }
+
+
+@router.get("/payment-deletions")
+def list_payment_deletions(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+    organization_id: uuid.UUID | None = None,
+    db: Session = Depends(get_db),
+    ctx: Context = Depends(require_admin),
+):
+    filters = [AuditLog.action == "delete", AuditLog.entity_type == "payments"]
+    if organization_id is not None:
+        filters.append(AuditLog.organization_id == organization_id)
+    total = db.scalar(select(func.count()).select_from(AuditLog).where(*filters))
+    rows = db.execute(
+        select(AuditLog, Organization.display_name, User.email)
+        .outerjoin(Organization, Organization.id == AuditLog.organization_id)
+        .outerjoin(User, User.id == AuditLog.actor_user_id)
+        .where(*filters)
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return {
+        "items": [
+            {
+                "id": str(entry.id),
+                "organization_id": entry.organization_id,
+                "organization_name": name,
+                "actor_email": (entry.before_data or {}).get("actor_email") or email,
+                "payment_id": entry.entity_id,
+                "deleted_at": entry.created_at,
+                "payment": entry.before_data,
+            }
+            for entry, name, email in rows
+        ],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }
 
 
 @router.get("/organizations")

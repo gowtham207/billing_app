@@ -4,7 +4,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
@@ -52,8 +52,6 @@ def require_write(ctx: Context, permission: str | None) -> None:
 
 
 def module_access(read: str, write: str | None = None, feature: str | None = None):
-    from fastapi import Request
-
     def guard(request: Request, db: Session = Depends(get_db), ctx: Context = Depends(require_org)) -> None:
         permission = read if request.method in {"GET", "HEAD", "OPTIONS"} else (write or read)
         require_write(ctx, permission)

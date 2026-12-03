@@ -8,12 +8,12 @@ ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 class Settings(BaseSettings):
-    database_url: str = "postgresql+psycopg://billing_app:billing_app@localhost:5432/billing_app"
+    database_url: str = "postgresql+psycopg://billing_app:billing_app@dev-psql.technologypeak.co.in:5432/billing_app"
     postgres_user: str = "postgres"
     postgres_password: str = ""
     postgres_password_hash: str = ""
     postgres_db: str = "billing_app"
-    postgres_host: str = "localhost"
+    postgres_host: str = "dev-psql.technologypeak.co.in"
     postgres_port: int = 5432
     migration_database_url: str = ""
     jwt_secret: str = "dev-only-change-me-before-production"
@@ -54,7 +54,7 @@ class Settings(BaseSettings):
                 f"postgresql+psycopg://{user}:{password}"
                 f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
             )
-        return self.database_url
+        return ""
 
 
 settings = Settings()

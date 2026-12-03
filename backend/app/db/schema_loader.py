@@ -70,13 +70,7 @@ def split_sql(script: str) -> list[str]:
         if script.startswith("--", index):
             newline = script.find("\n", index)
             index = length if newline < 0 else newline + 1
-            continue
-        if script.startswith("\\gexec", index):
-            statement = _clean("".join(buffer))
-            if statement:
-                statements.append(statement)
-            buffer = []
-            index += len("\\gexec")
+            buffer.append("\n")
             continue
         if script[index] == ";":
             statement = _clean("".join(buffer))
@@ -94,24 +88,14 @@ def split_sql(script: str) -> list[str]:
 
 
 def _clean(statement: str) -> str:
-    statement = statement.replace("\\gexec", "").strip()
-    if not statement or statement.startswith("\\"):
-        return ""
-    return statement
+    return statement.strip()
 
 
 def execute_script(connection, path: Path) -> None:
+    # Alembic owns the transaction, including the version-table update.
     for statement in split_sql(path.read_text(encoding="utf-8")):
-        connection.exec_driver_sql(statement)
-
-
-def ensure_app_role(connection) -> None:
-    exists = connection.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname = 'billing_app'").first()
-    if exists is None:
-        connection.exec_driver_sql(
-            "CREATE ROLE billing_app LOGIN PASSWORD 'billing_app' "
-            "NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE"
-        )
+        if statement.upper() not in {"BEGIN", "COMMIT"}:
+            connection.exec_driver_sql(statement, execution_options={"no_parameters": True})
 
 
 def apply_initial_schema(connection) -> None:
@@ -119,5 +103,4 @@ def apply_initial_schema(connection) -> None:
     organizations = connection.exec_driver_sql("SELECT to_regclass('app.organizations')").scalar()
     if organizations is None:
         execute_script(connection, directory / "ddl.sql")
-    ensure_app_role(connection)
     execute_script(connection, directory / "app_extras.sql")
