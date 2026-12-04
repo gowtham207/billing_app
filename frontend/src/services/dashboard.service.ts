@@ -1,7 +1,24 @@
 import { api } from '@/services/api'
 import type { Activity, Customer, Invoice, Product } from '@/types/api'
 
+type BillingSummary = {
+  currency: string
+  currencies: string[]
+  today: string
+  bills: number
+  unpaid: number
+  overdue_count: number
+  billed: string
+  collected: string
+  outstanding: string
+  overdue: string
+  trend: { day: string; amount: string }[]
+  recent: Invoice[]
+}
+
 export const dashboardService = {
+  billing: (days: number, currency: string) =>
+    api.get<BillingSummary>('/dashboard/billing-summary', { params: { days, currency: currency || undefined } }).then((response) => response.data),
   overview: () => api.get<Record<string, number>>('/dashboard/overview').then((response) => response.data),
   salesChart: () => api.get<({ day: string; amount: number | string } | { period: string; total: number | string })[]>('/dashboard/sales-chart').then((response) => response.data),
   recentInvoices: () => api.get<Invoice[]>('/dashboard/recent-invoices').then((response) => response.data),

@@ -1,0 +1,32 @@
+[
+  {
+    "file": "billing-dashboard.png",
+    "title": "Billing dashboard",
+    "feature": "billing",
+    "description": "PeakSuite billing dashboard with billed, collected, outstanding, and overdue totals, a daily billing chart, and recent bills."
+  },
+  {
+    "file": "mobile-bills.png",
+    "title": "Bills on mobile",
+    "description": "PeakSuite mobile bill cards with customer details, payment balances, and a WhatsApp sharing button.",
+    "portrait": true
+  },
+  {
+    "file": "customer-directory.webp",
+    "title": "Customer directory",
+    "feature": "crm",
+    "description": "PeakSuite customer directory showing customer details, search, and status filters."
+  },
+  {
+    "file": "inventory-stock.webp",
+    "title": "Stock management",
+    "feature": "inventory",
+    "description": "PeakSuite stock management showing low-stock alerts and available balances by warehouse."
+  },
+  {
+    "file": "sales-reports.webp",
+    "title": "Sales reports",
+    "feature": "reporting",
+    "description": "PeakSuite sales report showing recent invoices, paid amounts, and export options."
+  }
+]

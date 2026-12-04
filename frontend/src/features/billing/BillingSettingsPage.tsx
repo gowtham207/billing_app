@@ -186,19 +186,3 @@ function GeneralBillingSettings() {
     </div>
   )
 }
-
-export function BillingHomePage() {
-  const invoices = useQuery({ queryKey: ['invoices'], queryFn: () => import('@/services/billing.service').then((module) => module.invoiceService.list()) })
-  const total = (invoices.data?.items ?? []).reduce((sum, invoice) => sum + Number(invoice.grand_total), 0)
-  const balance = (invoices.data?.items ?? []).reduce((sum, invoice) => sum + Number(invoice.balance_due ?? 0), 0)
-  return (
-    <div>
-      <PageHeader title="Billing dashboard" />
-      <div className="grid gap-3 md:grid-cols-3">
-        <article className="panel p-4"><p className="text-sm text-muted">Invoices</p><p className="text-2xl font-semibold">{invoices.data?.total ?? 0}</p></article>
-        <article className="panel p-4"><p className="text-sm text-muted">Listed total</p><p className="text-2xl font-semibold">{total.toFixed(2)}</p></article>
-        <article className="panel p-4"><p className="text-sm text-muted">Listed balance</p><p className="text-2xl font-semibold">{balance.toFixed(2)}</p></article>
-      </div>
-    </div>
-  )
-}

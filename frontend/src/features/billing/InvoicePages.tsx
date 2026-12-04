@@ -51,48 +51,96 @@ export function InvoicesPage() {
   const statuses = useQuery({ queryKey: ['statuses'], queryFn: crmService.statuses })
   const [customerId, setCustomerId] = useState('')
   const [status, setStatus] = useState('')
-  const name = (id: string) => customers.data?.items.find((item) => item.id === id)
-  const rows = (invoices.data?.items ?? []).filter((invoice) => (!customerId || invoice.customer_id === customerId) && (!status || invoice.status_id === status) && (!session.branchId || invoice.branch_id === session.branchId))
+  const rows = (invoices.data?.items ?? [])
+    .filter((invoice) => (!customerId || invoice.customer_id === customerId) && (!status || invoice.status_id === status) && (!session.branchId || invoice.branch_id === session.branchId))
+    .map((invoice) => {
+      const customer = customers.data?.items.find((item) => item.id === invoice.customer_id)
+      const party = invoice.billing_snapshot?.bill_to ?? invoice.billing_snapshot?.to
+      return {
+        invoice,
+        customerName: customer?.display_name || party?.name,
+        phone: customer?.phone || party?.phone,
+        gstin: customer?.tax_registration_no || party?.gstin,
+        label: statuses.data?.items.find((item) => item.id === invoice.status_id)?.label ?? 'Draft',
+        path: `/billing/invoices/${invoice.id}`,
+      }
+    })
   return (
     <div>
       <PageHeader title="Bills" subtitle="To correct a posted bill, cancel it or issue a credit note.">
-        {session.can('invoices.create') ? <Link to="/billing/invoices/new"><Button>Create Bill</Button></Link> : null}
+        {session.can('invoices.create') ? <Link to="/billing/invoices/new" className="hidden lg:block"><Button>Create Bill</Button></Link> : null}
       </PageHeader>
-      <div className="mb-3 flex flex-wrap gap-2">
-        <div className="min-w-56">
+      <div className="mb-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex sm:flex-wrap">
+        <div className="min-w-0 sm:min-w-56">
           <CustomerSelect value={customerId} onChange={setCustomerId} allowEmpty emptyLabel="All customers" placeholder="Search customers" />
         </div>
-        <select className="control px-3 py-2 text-sm" value={status} onChange={(event) => setStatus(event.target.value)}>
+        <select aria-label="Filter bills by status" className="control max-w-36 px-2 py-2 text-sm sm:max-w-none sm:px-3" value={status} onChange={(event) => setStatus(event.target.value)}>
           <option value="">All statuses</option>
           {(statuses.data?.items ?? []).map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
         </select>
       </div>
-      <div className="data-table">
+      {invoices.isLoading ? <p role="status" className="panel p-4 text-sm text-muted">Loading bills…</p>
+        : invoices.isError ? <div role="alert" className="panel flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
+          <p>{apiError(invoices.error)}</p>
+          <Button variant="secondary" onClick={() => void invoices.refetch()}>Retry</Button>
+        </div>
+        : rows.length === 0 ? <p className="panel p-4 text-sm text-muted">No bills found.</p>
+        : <>
+      <ul className="space-y-3 lg:hidden" aria-label="Bills">
+        {rows.map(({ invoice, customerName, phone, gstin, label, path }) => (
+          <li key={invoice.id} className="panel space-y-3 p-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <Link className="block wrap-anywhere font-semibold text-brand hover:underline" to={path}>{invoice.invoice_no}</Link>
+                {customerName && <p className="mt-0.5 wrap-anywhere text-sm">{customerName}</p>}
+                <time className="mt-0.5 block text-xs text-muted" dateTime={invoice.invoice_date}>{invoice.invoice_date}</time>
+              </div>
+              <StatusBadge value={label} />
+            </div>
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-brand/5 px-3 py-2.5 text-sm">
+              <div className="col-span-2 flex flex-wrap items-baseline justify-between gap-x-2 border-b border-line pb-2">
+                <dt className="text-muted">Total</dt><dd className="wrap-anywhere text-base font-bold tabular-nums">{formatInr(invoice.grand_total)}</dd>
+              </div>
+              <div><dt className="text-xs text-muted">Paid</dt><dd className="wrap-anywhere font-medium tabular-nums">{formatInr(invoice.amount_paid)}</dd></div>
+              <div><dt className="text-xs text-muted">Balance</dt><dd className="wrap-anywhere font-semibold tabular-nums">{formatInr(invoice.balance_due)}</dd></div>
+            </dl>
+            <details className="text-sm">
+              <summary className="w-fit cursor-pointer py-1 font-medium text-muted">Tax details</summary>
+              <dl className="mt-1 grid grid-cols-2 gap-2 text-sm">
+                <div><dt className="text-xs text-muted">Subtotal</dt><dd className="wrap-anywhere">{formatInr(invoice.subtotal)}</dd></div>
+                <div><dt className="text-xs text-muted">GST</dt><dd className="wrap-anywhere">{formatInr(invoice.tax_total)}</dd></div>
+                {gstin && <div className="col-span-2"><dt className="text-xs text-muted">GSTIN</dt><dd className="wrap-anywhere">{gstin}</dd></div>}
+              </dl>
+            </details>
+            <ShareButton invoice={invoice} phone={phone} name={customerName} className="w-full min-h-11" />
+          </li>
+        ))}
+      </ul>
+      <div className="data-table hidden lg:block">
         <table className="min-w-full text-sm">
           <thead className="text-left text-muted"><tr>{['Bill no.', 'Date', 'Customer', 'GSTIN', 'Subtotal', 'GST', 'Total', 'Paid', 'Balance', 'Status', ''].map((heading) => <th key={heading} className="px-2 py-2">{heading}</th>)}</tr></thead>
           <tbody>
-            {invoices.isLoading ? <tr><td className="px-2 py-8 text-center text-muted" colSpan={11}>Loading bills…</td></tr> : rows.length === 0 ? <tr><td className="px-2 py-8 text-center text-muted" colSpan={11}>No bills found</td></tr> : rows.map((invoice) => {
-              const customer = name(invoice.customer_id)
-              const label = statuses.data?.items.find((item) => item.id === invoice.status_id)?.label ?? 'Draft'
+            {rows.map(({ invoice, customerName, phone, gstin, label, path }) => {
               return (
                 <tr key={invoice.id} className="border-t border-line">
-                  <td className="px-2 py-2"><Link className="font-mono underline" to={`/billing/invoices/${invoice.id}`}>{invoice.invoice_no}</Link></td>
+                  <td className="px-2 py-2"><Link className="font-mono underline" to={path}>{invoice.invoice_no}</Link></td>
                   <td className="px-2 py-2">{invoice.invoice_date}</td>
-                  <td className="px-2 py-2">{customer?.display_name}</td>
-                  <td className="px-2 py-2">{customer?.tax_registration_no}</td>
+                  <td className="px-2 py-2">{customerName}</td>
+                  <td className="px-2 py-2">{gstin}</td>
                   <td className="px-2 py-2">{formatInr(invoice.subtotal)}</td>
                   <td className="px-2 py-2">{formatInr(invoice.tax_total)}</td>
                   <td className="px-2 py-2">{formatInr(invoice.grand_total)}</td>
                   <td className="px-2 py-2">{formatInr(invoice.amount_paid)}</td>
                   <td className="px-2 py-2">{formatInr(invoice.balance_due)}</td>
                   <td className="px-2 py-2"><StatusBadge value={label} /></td>
-                  <td className="px-2 py-2"><ShareButton invoice={invoice} phone={customer?.phone} name={customer?.display_name} /></td>
+                  <td className="px-2 py-2"><ShareButton invoice={invoice} phone={phone} name={customerName} /></td>
                 </tr>
               )
             })}
           </tbody>
         </table>
       </div>
+      </>}
     </div>
   )
 }
@@ -677,6 +725,26 @@ export function InvoiceDetailPage() {
   const [qr, setQr] = useState('')
   const [amount, setAmount] = useState('')
   const [confirmCancel, setConfirmCancel] = useState(false)
+  const submittingPayment = useRef(false)
+  const recordPayment = useMutation({
+    mutationFn: (customerId: string) => paymentService.create({
+      customer_id: customerId,
+      invoice_id: id,
+      amount,
+      payment_method_id: methods.data?.items[0]?.id ?? null,
+      branch_id: session.branchId,
+    }),
+    onSuccess: async () => {
+      setAmount('')
+      toast('Payment recorded')
+      await Promise.all(
+        ['invoice', 'invoice-payments', 'invoices', 'invoices-for-payment', 'payments', 'billing-dashboard', 'outstanding', 'recent-invoices']
+          .map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+      )
+    },
+    onError: (error) => toast(apiError(error), 'error'),
+    onSettled: () => { submittingPayment.current = false },
+  })
   const data = invoice.data
   const extras = session.organizationId ? readExtras(session.organizationId) : null
   if (!data) return <p className="text-sm">Loading invoice…</p>
@@ -763,22 +831,14 @@ export function InvoiceDetailPage() {
       </section>
       <p className="text-sm text-muted">A QR code does not confirm payment. Record the payment after you reconcile it.</p>
       {session.can('payments.create') && statusKey !== 'cancelled' ? (
-        <form className="flex flex-wrap items-end gap-2" onSubmit={async (event) => {
+        <form className="flex flex-wrap items-end gap-2" aria-busy={recordPayment.isPending} onSubmit={(event) => {
           event.preventDefault()
-          try {
-            const payment = await paymentService.create({ customer_id: data.customer_id, amount, payment_method_id: methods.data?.items[0]?.id ?? null, branch_id: session.branchId })
-            await paymentService.allocate(payment.id, data.id, amount)
-            setAmount('')
-            toast('Payment recorded')
-            queryClient.invalidateQueries({ queryKey: ['invoice', id] })
-            queryClient.invalidateQueries({ queryKey: ['invoice-payments', id] })
-            queryClient.invalidateQueries({ queryKey: ['payments'] })
-          } catch (error) {
-            toast(apiError(error), 'error')
-          }
+          if (submittingPayment.current) return
+          submittingPayment.current = true
+          recordPayment.mutate(data.customer_id)
         }}>
-          <Field label="Record payment" value={amount} onChange={(event) => setAmount(event.target.value)} required />
-          <Button type="submit">Record payment</Button>
+          <Field label="Record payment" value={amount} disabled={recordPayment.isPending} onChange={(event) => setAmount(event.target.value)} required />
+          <Button type="submit" pendingLabel={recordPayment.isPending ? 'Recording payment…' : undefined}>Record payment</Button>
         </form>
       ) : null}
       <ConfirmDialog
@@ -808,9 +868,9 @@ export function InvoiceDetailPage() {
   )
 }
 
-function ShareButton({ invoice, phone, name }: { invoice: Invoice; phone?: string | null; name?: string | null }) {
+function ShareButton({ invoice, phone, name, className }: { invoice: Invoice; phone?: string | null; name?: string | null; className?: string }) {
   const toast = useToast()
-  return <Button variant="secondary" onClick={() => {
+  return <Button variant="secondary" className={className} onClick={() => {
     try {
       const url = whatsAppInvoiceUrl({
         phone: phone || '',

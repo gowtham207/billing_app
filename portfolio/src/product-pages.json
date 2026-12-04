@@ -1,0 +1,265 @@
+[
+  {
+    "slug": "billing",
+    "title": "Billing and payments",
+    "headline": "From the first quote to the final payment",
+    "description": "Prepare sales documents, issue and share bills, apply receipts, and see which customers still owe money.",
+    "items": [
+      {
+        "title": "Quotations",
+        "detail": "Prepare a quote with customer details, items, quantities, prices, discounts, and taxes. Keep it as a draft while you review it."
+      },
+      {
+        "title": "Sales orders",
+        "detail": "Record what the customer agreed to buy. Create a bill from the order when you are ready to invoice."
+      },
+      {
+        "title": "Bills and tax details",
+        "detail": "Review taxable amounts and GST, record billing and shipping details, and choose a bill print format. Open bills on mobile and share them through WhatsApp."
+      },
+      {
+        "title": "Payments and balances",
+        "detail": "Record a receipt with or without a bill allocation. Apply partial payments and check the remaining balance and payment history on a bill."
+      },
+      {
+        "title": "Credit notes and corrections",
+        "detail": "Review credit notes and cancel a bill when permitted. Use the payment history to check which receipts were applied before making a correction."
+      },
+      {
+        "title": "Billing dashboard",
+        "detail": "See billed, collected, outstanding, and overdue amounts, with a daily trend and recent bills. Review totals separately for each currency."
+      }
+    ],
+    "steps": [
+      "Quote the order and confirm what the customer accepted.",
+      "Issue and share the bill when the sale is ready.",
+      "Apply the receipt and follow up on any balance."
+    ],
+    "related": [
+      "crm",
+      "reporting"
+    ]
+  },
+  {
+    "slug": "crm",
+    "title": "Customer management",
+    "headline": "Keep customer follow-ups connected to sales",
+    "description": "Organize customer information, track leads, and manage sales opportunities and activities in the same workspace.",
+    "items": [
+      {
+        "title": "Customer directory",
+        "detail": "Search for customers and keep their contact details, billing and shipping addresses, and tax information available to the team."
+      },
+      {
+        "title": "Leads",
+        "detail": "Record potential customers and move leads through stages on a Kanban board as conversations progress."
+      },
+      {
+        "title": "Opportunities",
+        "detail": "Track potential deals, their current stage, and related customers or leads."
+      },
+      {
+        "title": "Activities and follow-ups",
+        "detail": "Record customer calls, tasks, and other sales activities so team members can see what happened and what needs attention."
+      },
+      {
+        "title": "Connection to billing",
+        "detail": "Select an existing customer when preparing a quotation or bill, and use that customer’s details on the sales document."
+      }
+    ],
+    "steps": [
+      "Add a lead and capture the first conversation.",
+      "Track the next follow-up and create an opportunity when there is a deal to pursue.",
+      "Use the customer record when you prepare the quotation."
+    ],
+    "related": [
+      "billing",
+      "reporting"
+    ]
+  },
+  {
+    "slug": "inventory",
+    "title": "Inventory and stock",
+    "headline": "See what is in stock and where it is held",
+    "description": "Organize the product catalog and review stock balances and movements across warehouses.",
+    "items": [
+      {
+        "title": "Product catalog",
+        "detail": "Maintain product names and SKUs. Use categories, brands, and units of measure to make items easier to identify and select."
+      },
+      {
+        "title": "Warehouses",
+        "detail": "Set up the locations where stock is stored and review quantities by warehouse."
+      },
+      {
+        "title": "Stock levels",
+        "detail": "Check on-hand and available stock. Review items at or below their reorder level to decide what needs replenishing."
+      },
+      {
+        "title": "Adjustments and transfers",
+        "detail": "Record stock corrections and transfers between warehouses so inventory reflects changes on the ground."
+      },
+      {
+        "title": "Stock movements",
+        "detail": "Review the movement history to see why a quantity changed. Tracked items can be issued from stock when a sales bill is posted."
+      }
+    ],
+    "steps": [
+      "Set up products and warehouses.",
+      "Check available stock before fulfilling a sale.",
+      "Review the movement history after an issue, adjustment, or transfer."
+    ],
+    "related": [
+      "purchasing",
+      "billing"
+    ]
+  },
+  {
+    "slug": "purchasing",
+    "title": "Purchasing and suppliers",
+    "headline": "Track purchases from order to supplier payment",
+    "description": "Manage suppliers, record incoming goods, and keep supplier bills and payments together.",
+    "items": [
+      {
+        "title": "Suppliers",
+        "detail": "Keep supplier contact and address details available when creating purchase documents."
+      },
+      {
+        "title": "Purchase orders",
+        "detail": "Record the items, quantities, and costs you expect from a supplier."
+      },
+      {
+        "title": "Goods receipts",
+        "detail": "Record what arrived and complete the receipt to update stock for the items received."
+      },
+      {
+        "title": "Supplier bills",
+        "detail": "Record supplier invoice dates, references, taxes, and amounts. Review how much has been paid and what remains due."
+      },
+      {
+        "title": "Supplier payments",
+        "detail": "Record outgoing payments and apply them to supplier bills so their balances reflect what has been paid."
+      }
+    ],
+    "steps": [
+      "Prepare a purchase order for the items you need.",
+      "Record a receipt when the goods arrive.",
+      "Enter the supplier bill and apply the outgoing payment."
+    ],
+    "related": [
+      "inventory",
+      "reporting"
+    ]
+  },
+  {
+    "slug": "expenses",
+    "title": "Expense tracking",
+    "headline": "Keep everyday business expenses visible",
+    "description": "Record operating costs alongside sales and purchasing so they can be reviewed consistently.",
+    "items": [
+      {
+        "title": "Expense records",
+        "detail": "Log each expense with its date and amount so teams have a record of day-to-day operating costs."
+      },
+      {
+        "title": "Expense categories",
+        "detail": "Group expenses by category to make the records easier to organize and review."
+      },
+      {
+        "title": "Expense reporting",
+        "detail": "Review recorded costs in expense reports. Compare expenses with sales and purchase totals in the profit and loss report."
+      }
+    ],
+    "steps": [
+      "Record a cost when it occurs.",
+      "Use the relevant category so the cost can be reviewed with similar expenses.",
+      "Review expenses with sales and purchasing figures at the end of the period."
+    ],
+    "related": [
+      "reporting",
+      "purchasing"
+    ]
+  },
+  {
+    "slug": "reporting",
+    "title": "Reports and dashboards",
+    "headline": "Turn workspace records into decisions",
+    "description": "Review sales, customer and supplier balances, stock, expenses, and tax using the records your team already maintains.",
+    "items": [
+      {
+        "title": "Workspace dashboard",
+        "detail": "See summaries and recent activity for the modules your role can access, including billing, customers, and inventory."
+      },
+      {
+        "title": "Sales and purchasing reports",
+        "detail": "Review sales and purchase records and compare totals over time."
+      },
+      {
+        "title": "Customer and supplier ledgers",
+        "detail": "Review account activity and outstanding balances when following up with customers or reconciling supplier bills."
+      },
+      {
+        "title": "Inventory reports",
+        "detail": "Check stock levels and stock movement history to understand how quantities changed."
+      },
+      {
+        "title": "Finance and tax reports",
+        "detail": "Review expenses, tax, outstanding amounts, and profit and loss."
+      },
+      {
+        "title": "Report exports",
+        "detail": "Download supported reports in CSV, Excel, or PDF for review outside PeakSuite."
+      }
+    ],
+    "steps": [
+      "Open the report that matches the question you need to answer.",
+      "Review the underlying balances or movements.",
+      "Export the report when you need to share it or work with it elsewhere."
+    ],
+    "related": [
+      "billing",
+      "expenses"
+    ]
+  },
+  {
+    "slug": "administration",
+    "title": "Administration and access",
+    "headline": "Give each team the access it needs",
+    "description": "Manage separate organizations, configure workspace access, and review changes from a dedicated admin console.",
+    "items": [
+      {
+        "title": "Organizations and branches",
+        "detail": "Create separate workspaces with their own customers, stock, documents, and users. Configure branches for each organization as needed."
+      },
+      {
+        "title": "Workspace settings",
+        "detail": "Configure organization details, available modules, branding, and billing defaults for each workspace."
+      },
+      {
+        "title": "Users and memberships",
+        "detail": "Create workspace accounts, manage their status, and assign them to the organizations they need to work in."
+      },
+      {
+        "title": "Roles and permissions",
+        "detail": "Create organization roles, select individual permissions, and assign roles to users. Use read permissions for viewing and write permissions for making changes."
+      },
+      {
+        "title": "User audit history",
+        "detail": "Review recorded workspace activity for an individual user or from the central admin audit log."
+      },
+      {
+        "title": "Payment and bill audit",
+        "detail": "Filter recorded financial activity by organization, record type, or action. Review bill updates and status changes, plus payment allocations, refunds, and deletions."
+      }
+    ],
+    "steps": [
+      "Set up the organization and enable the modules it uses.",
+      "Create roles for the people who need to view, manage, or update records.",
+      "Review user and financial audit events when you need to trace a change."
+    ],
+    "related": [
+      "billing",
+      "reporting"
+    ]
+  }
+]

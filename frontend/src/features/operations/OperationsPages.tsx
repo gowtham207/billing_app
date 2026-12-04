@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, ConfirmDialog, DataTable, Field, Modal, PageHeader, SelectField, StatusBadge, TextArea, useToast } from '@/components/common/ui'
 import { useSession } from '@/hooks/session'
@@ -125,34 +125,45 @@ export function PaymentsPage() {
   const [customerOpen, setCustomerOpen] = useState(false)
   const [newCustomer, setNewCustomer] = useState(blankCustomer())
   const [savingCustomer, setSavingCustomer] = useState(false)
+  const submittingPayment = useRef(false)
+  const recordPayment = useMutation({
+    mutationFn: () => paymentService.create({
+      customer_id: customerId,
+      invoice_id: invoiceId || undefined,
+      amount,
+      branch_id: session.branchId,
+    }),
+    onSuccess: async () => {
+      setAmount('')
+      setInvoiceId('')
+      toast('Payment recorded')
+      await Promise.all(
+        ['payments', 'invoices-for-payment', 'invoices', 'invoice', 'invoice-payments', 'billing-dashboard', 'outstanding', 'recent-invoices']
+          .map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+      )
+    },
+    onError: (error) => toast(apiError(error), 'error'),
+    onSettled: () => { submittingPayment.current = false },
+  })
   return (
     <div>
       <PageHeader title="Payments" subtitle="Record a receipt against a customer. Add the customer here if they are not in the list yet." />
-      <form className="panel mb-4 grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_12rem_auto]" onSubmit={async (event) => {
+      <form className="panel mb-4 grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_12rem_auto]" aria-busy={recordPayment.isPending} onSubmit={(event) => {
         event.preventDefault()
-        try {
-          const payment = await paymentService.create({ customer_id: customerId, amount, branch_id: session.branchId })
-          if (invoiceId) await paymentService.allocate(payment.id, invoiceId, amount)
-          setAmount('')
-          setInvoiceId('')
-          toast('Payment recorded')
-          queryClient.invalidateQueries({ queryKey: ['payments'] })
-          queryClient.invalidateQueries({ queryKey: ['invoices-for-payment'] })
-          queryClient.invalidateQueries({ queryKey: ['invoice-payments'] })
-        } catch (error) {
-          toast(apiError(error), 'error')
-        }
+        if (submittingPayment.current) return
+        submittingPayment.current = true
+        recordPayment.mutate()
       }}>
         <div className="relative">
-          <CustomerSelect label="Customer" value={customerId} onChange={(nextId) => { setCustomerId(nextId); setInvoiceId('') }} required />
-          {session.can('customers.create') ? <button type="button" className="absolute top-0 right-0 text-xs font-medium text-brand" onClick={() => { setNewCustomer(blankCustomer()); setCustomerOpen(true) }}>New customer</button> : null}
+          <CustomerSelect label="Customer" value={customerId} disabled={recordPayment.isPending} onChange={(nextId) => { setCustomerId(nextId); setInvoiceId('') }} required />
+          {session.can('customers.create') ? <button type="button" disabled={recordPayment.isPending} className="absolute top-0 right-0 text-xs font-medium text-brand disabled:opacity-50" onClick={() => { setNewCustomer(blankCustomer()); setCustomerOpen(true) }}>New customer</button> : null}
         </div>
-        <SelectField label="Invoice" value={invoiceId} onChange={(event) => setInvoiceId(event.target.value)} disabled={!customerId}>
+        <SelectField label="Invoice" value={invoiceId} onChange={(event) => setInvoiceId(event.target.value)} disabled={!customerId || recordPayment.isPending}>
           <option value="">{customerId ? 'Select invoice' : 'Choose a customer first'}</option>
           {openInvoices.map((invoice) => <option key={invoice.id} value={invoice.id}>{invoice.invoice_no} · {formatInr(invoice.balance_due)}</option>)}
         </SelectField>
-        <Field label="Amount" type="number" min="0" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required />
-        <div className="flex items-end"><Button type="submit">Record payment</Button></div>
+        <Field label="Amount" type="number" min="0" step="0.01" value={amount} disabled={recordPayment.isPending} onChange={(event) => setAmount(event.target.value)} required />
+        <div className="flex items-end"><Button type="submit" pendingLabel={recordPayment.isPending ? 'Recording payment…' : undefined}>Record payment</Button></div>
       </form>
       <Modal title="New customer" open={customerOpen} onClose={() => setCustomerOpen(false)}>
         <CustomerFormFields

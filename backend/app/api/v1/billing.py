@@ -53,6 +53,7 @@ from app.schemas.generated import (
 )
 from app.schemas.requests import (
     AllocateInvoices,
+    AllocationIn,
     CreditNoteCreateRequest,
     InvoiceCreateBody,
     PaymentCreateRequest,
@@ -379,12 +380,23 @@ def list_payments(
     return {"items": payload, "total": total, "page": page, "page_size": page_size}
 
 
+class CustomerPaymentCreate(PaymentCreateRequest):
+    invoice_id: uuid.UUID | None = None
+
+
 @router.post("/payments", response_model=PaymentRead, status_code=201, tags=["Billing - Invoices & Payments"])
-def add_payment(body: PaymentCreateRequest, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
+def add_payment(body: CustomerPaymentCreate, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     require_write(ctx, P)
     if body.customer_id is None:
         raise HTTPException(status_code=422, detail="customer_id is required")
-    return record_payment_in(db, ctx, body)
+    if body.invoice_id is not None:
+        invoice = get_scoped(db, SalesInvoice, body.invoice_id, ctx.organization_id, lock=True)
+        if invoice.customer_id != body.customer_id:
+            raise HTTPException(status_code=422, detail="The bill belongs to a different customer")
+    payment = record_payment_in(db, ctx, body)
+    if body.invoice_id is not None:
+        return allocate_customer_payment(db, ctx, payment, [AllocationIn(invoice_id=body.invoice_id, amount=body.amount)])
+    return payment
 
 
 def record_payment_in(db, ctx, body):

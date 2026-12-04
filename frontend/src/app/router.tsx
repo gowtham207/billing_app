@@ -3,7 +3,8 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { useSession } from '@/hooks/session'
 import { LoginPage, needsWorkspaceChoice, SelectOrganizationPage } from '@/features/auth/AuthPages'
-import { BillingHomePage, BillingSettingsPage } from '@/features/billing/BillingSettingsPage'
+import { BillingSettingsPage } from '@/features/billing/BillingSettingsPage'
+import { BillingDashboardPage } from '@/features/billing/BillingDashboardPage'
 import { InvoiceDetailPage, InvoiceEditorPage, InvoicesPage } from '@/features/billing/InvoicePages'
 import { QuotationDetailPage, QuotationEditorPage, QuotationsPage } from '@/features/billing/QuotationPages'
 import { SalesOrderDetailPage, SalesOrderEditorPage, SalesOrdersPage } from '@/features/billing/SalesOrderPages'
@@ -50,7 +51,7 @@ export function AppRouter() {
         <Route path="inventory/warehouses" element={<Allow permission="inventory.read"><SimpleCatalogPage title="Warehouses" kind="warehouses" /></Allow>} />
         <Route path="inventory/stock" element={<Allow permission="inventory.read"><StockPage /></Allow>} />
         <Route path="inventory/movements" element={<Allow permission="inventory.read"><MovementsPage /></Allow>} />
-        <Route path="billing" element={<Allow permission="billing.read"><BillingHomePage /></Allow>} />
+        <Route path="billing" element={<Allow permission="billing.read"><BillingDashboardPage /></Allow>} />
         <Route path="billing/quotations" element={<Allow permission="billing.read"><QuotationsPage /></Allow>} />
         <Route path="billing/quotations/new" element={<Allow permission="billing.write"><QuotationEditorPage /></Allow>} />
         <Route path="billing/quotations/:id/edit" element={<Allow permission="billing.write"><QuotationEditorPage /></Allow>} />

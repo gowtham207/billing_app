@@ -1,4 +1,4 @@
-import { Eye, EyeOff, X } from 'lucide-react'
+import { Eye, EyeOff, LoaderCircle, X } from 'lucide-react'
 import { createContext, useContext, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { statusTone, type StatusTone } from '@/styles/tokens'
 
@@ -29,14 +29,18 @@ export function useToast() {
   return useContext(ToastContext)
 }
 
-export function Button({ variant = 'primary', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' | 'ghost' }) {
+export function Button({ variant = 'primary', className = '', pendingLabel, disabled, children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' | 'ghost'; pendingLabel?: string }) {
   const styles = {
     primary: 'bg-brand text-(--on-brand) hover:brightness-95',
     secondary: 'control text-ink hover:bg-brand/10',
     danger: 'bg-danger text-(--on-danger) hover:opacity-90',
     ghost: 'text-ink hover:bg-brand/10',
   }
-  return <button className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold motion-safe:transition motion-safe:duration-100 motion-safe:ease-out disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]} ${className}`} {...props} />
+  return (
+    <button className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold motion-safe:transition motion-safe:duration-100 motion-safe:ease-out disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]} ${className}`} {...props} disabled={disabled || Boolean(pendingLabel)} aria-busy={pendingLabel ? true : props['aria-busy']}>
+      {pendingLabel ? <><LoaderCircle size={16} className="shrink-0 motion-safe:animate-spin" aria-hidden="true" />{pendingLabel}</> : children}
+    </button>
+  )
 }
 
 export function FieldLabel({ label, required }: { label: string; required?: boolean }) {

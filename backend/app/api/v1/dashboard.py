@@ -1,9 +1,12 @@
+from datetime import timedelta
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.deps import Context, _feature_enabled, get_db, has_permission, require_org, require_write
-from app.models import AuditLog, Customer, Lead, Payment, Product, SalesInvoice, StatusHistory
+from app.models import AuditLog, Customer, Lead, Organization, Payment, Product, SalesInvoice, StatusHistory
 from app.schemas.generated import PaymentRead, SalesInvoiceRead
 from app.services.reports import expense_rows, grouped_chart, low_stock, money_float, not_cancelled, overview, profit_loss, purchase_rows, sales_rows, top_customers, top_products
 
@@ -31,6 +34,7 @@ router = APIRouter(prefix="/dashboard", tags=["Dashboard"], dependencies=[Depend
 _DASHBOARD_READ = {
     "overview": "billing.read",
     "sales-summary": "billing.read",
+    "billing-summary": "billing.read",
     "revenue-summary": "billing.read",
     "profit-summary": "reports.read",
     "expense-summary": "expenses.read",
@@ -74,6 +78,62 @@ def dashboard_overview(db: Session = Depends(get_db), ctx: Context = Depends(req
 def sales_summary(db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     rows = sales_rows(db, ctx.organization_id)
     return {"count": len(rows), "total": sum(row["grand_total"] for row in rows)}
+
+
+@router.get("/billing-summary")
+def billing_summary(
+    days: Literal["7", "30", "90"] = "30",
+    currency: str | None = None,
+    db: Session = Depends(get_db),
+    ctx: Context = Depends(require_org),
+):
+    today = db.scalar(select(func.current_date()))
+    overdue = (SalesInvoice.balance_due > 0) & (SalesInvoice.due_date < today)
+    scope = (SalesInvoice.organization_id == ctx.organization_id, not_cancelled(ctx.organization_id))
+    totals = db.execute(
+        select(
+            SalesInvoice.currency.label("currency"),
+            func.count().label("bills"),
+            func.sum(SalesInvoice.grand_total).label("billed"),
+            func.sum(SalesInvoice.amount_paid).label("collected"),
+            func.sum(SalesInvoice.balance_due).label("outstanding"),
+            func.count().filter(SalesInvoice.balance_due > 0).label("unpaid"),
+            func.count().filter(overdue).label("overdue_count"),
+            func.coalesce(func.sum(SalesInvoice.balance_due).filter(overdue), 0).label("overdue"),
+        )
+        .where(*scope)
+        .group_by(SalesInvoice.currency)
+        .order_by(SalesInvoice.currency)
+    ).all()
+    by_currency = {row.currency.strip(): row for row in totals}
+    default_currency = db.get(Organization, ctx.organization_id).default_currency.strip()
+    currencies = list(by_currency) or [default_currency]
+    selected = currency if currency in currencies else (default_currency if default_currency in currencies else currencies[0])
+    summary = by_currency.get(selected)
+    window = int(days)
+    start = today - timedelta(days=window - 1)
+    series = dict(db.execute(
+        select(SalesInvoice.invoice_date, func.sum(SalesInvoice.grand_total))
+        .where(*scope, SalesInvoice.currency == selected, SalesInvoice.invoice_date.between(start, today))
+        .group_by(SalesInvoice.invoice_date)
+    ).tuples().all())
+    recent = db.scalars(
+        select(SalesInvoice)
+        .where(*scope, SalesInvoice.currency == selected)
+        .order_by(SalesInvoice.created_at.desc(), SalesInvoice.id.desc())
+        .limit(8)
+    ).all()
+    return {
+        "currency": selected,
+        "currencies": currencies,
+        "today": today,
+        "bills": summary.bills if summary else 0,
+        "unpaid": summary.unpaid if summary else 0,
+        "overdue_count": summary.overdue_count if summary else 0,
+        **{key: str(getattr(summary, key)) if summary else "0" for key in ("billed", "collected", "outstanding", "overdue")},
+        "trend": [{"day": day, "amount": str(series.get(day, 0))} for day in (start + timedelta(days=i) for i in range(window))],
+        "recent": _dump(SalesInvoiceRead, recent),
+    }
 
 
 @router.get("/purchase-summary")
