@@ -291,26 +291,26 @@ def invoice_items(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = D
 @router.put("/invoices/{id}", response_model=SalesInvoiceRead, tags=["Billing - Invoices & Payments"])
 def update_invoice(id: uuid.UUID, body: InvoiceCreateBody, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     require_write(ctx, P)
-    current = get_scoped(db, SalesInvoice, id, ctx.organization_id)
+    current = get_scoped(db, SalesInvoice, id, ctx.organization_id, lock=True)
     return update_sales_invoice(db, ctx, current, body)
 
 
 @router.post("/invoices/{id}/approve", response_model=SalesInvoiceRead, tags=["Billing - Invoices & Payments"])
 def approve_invoice(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     require_write(ctx, P)
-    return set_status(db, get_scoped(db, SalesInvoice, id, ctx.organization_id), ctx=ctx, module_key="billing", entity_key="sales_invoice", status_key="approved")
+    return set_status(db, get_scoped(db, SalesInvoice, id, ctx.organization_id, lock=True), ctx=ctx, module_key="billing", entity_key="sales_invoice", status_key="approved")
 
 
 @router.post("/invoices/{id}/post", response_model=SalesInvoiceRead, tags=["Billing - Invoices & Payments"])
 def post_sales_invoice(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     require_write(ctx, P)
-    return post_invoice(db, ctx, get_scoped(db, SalesInvoice, id, ctx.organization_id))
+    return post_invoice(db, ctx, get_scoped(db, SalesInvoice, id, ctx.organization_id, lock=True))
 
 
 @router.post("/invoices/{id}/cancel", response_model=SalesInvoiceRead, tags=["Billing - Invoices & Payments"])
 def cancel_sales_invoice(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     require_write(ctx, P)
-    return cancel_invoice(db, ctx, get_scoped(db, SalesInvoice, id, ctx.organization_id))
+    return cancel_invoice(db, ctx, get_scoped(db, SalesInvoice, id, ctx.organization_id, lock=True))
 
 
 @router.get("/invoices/{id}/pdf", tags=["Billing - Invoices & Payments"])

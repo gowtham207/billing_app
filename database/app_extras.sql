@@ -112,6 +112,7 @@ INSERT INTO app.permissions (permission_key, module_key, description) VALUES
     ('expenses.read', 'expenses', 'Read expenses'),
     ('expenses.write', 'expenses', 'Change expenses'),
     ('reports.read', 'analytics', 'Read reports and dashboards'),
+    ('reports.write', 'analytics', 'Manage reports and dashboards'),
     ('settings.write', 'settings', 'Change organization settings'),
     ('access.manage', 'settings', 'Manage members and roles'),
     ('workflows.manage', 'settings', 'Manage statuses and workflows')

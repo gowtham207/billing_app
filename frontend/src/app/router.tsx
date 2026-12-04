@@ -21,9 +21,10 @@ function Guard({ children }: { children: ReactNode }) {
   return children
 }
 
-function Allow({ permission, children }: { permission: string; children: ReactNode }) {
+function Allow({ permission, children }: { permission: string | string[]; children: ReactNode }) {
   const session = useSession()
-  if (!session.can(permission)) return <p className="text-sm text-muted">Your role does not include this module.</p>
+  const required = Array.isArray(permission) ? permission : [permission]
+  if (!required.every(session.can)) return <Navigate to="/" replace />
   return children
 }
 
@@ -51,20 +52,20 @@ export function AppRouter() {
         <Route path="inventory/movements" element={<Allow permission="inventory.read"><MovementsPage /></Allow>} />
         <Route path="billing" element={<Allow permission="billing.read"><BillingHomePage /></Allow>} />
         <Route path="billing/quotations" element={<Allow permission="billing.read"><QuotationsPage /></Allow>} />
-        <Route path="billing/quotations/new" element={<Allow permission="billing.read"><QuotationEditorPage /></Allow>} />
-        <Route path="billing/quotations/:id/edit" element={<Allow permission="billing.read"><QuotationEditorPage /></Allow>} />
+        <Route path="billing/quotations/new" element={<Allow permission="billing.write"><QuotationEditorPage /></Allow>} />
+        <Route path="billing/quotations/:id/edit" element={<Allow permission="billing.write"><QuotationEditorPage /></Allow>} />
         <Route path="billing/quotations/:id" element={<Allow permission="billing.read"><QuotationDetailPage /></Allow>} />
         <Route path="billing/orders" element={<Allow permission="billing.read"><SalesOrdersPage /></Allow>} />
-        <Route path="billing/orders/new" element={<Allow permission="billing.read"><SalesOrderEditorPage /></Allow>} />
-        <Route path="billing/orders/:id/edit" element={<Allow permission="billing.read"><SalesOrderEditorPage /></Allow>} />
+        <Route path="billing/orders/new" element={<Allow permission="billing.write"><SalesOrderEditorPage /></Allow>} />
+        <Route path="billing/orders/:id/edit" element={<Allow permission="billing.write"><SalesOrderEditorPage /></Allow>} />
         <Route path="billing/orders/:id" element={<Allow permission="billing.read"><SalesOrderDetailPage /></Allow>} />
         <Route path="billing/invoices" element={<Allow permission="billing.read"><InvoicesPage /></Allow>} />
-        <Route path="billing/invoices/new" element={<Allow permission="billing.read"><InvoiceEditorPage /></Allow>} />
-        <Route path="billing/invoices/:id/edit" element={<Allow permission="billing.read"><InvoiceEditorPage /></Allow>} />
+        <Route path="billing/invoices/new" element={<Allow permission="billing.write"><InvoiceEditorPage /></Allow>} />
+        <Route path="billing/invoices/:id/edit" element={<Allow permission="billing.write"><InvoiceEditorPage /></Allow>} />
         <Route path="billing/invoices/:id" element={<Allow permission="billing.read"><InvoiceDetailPage /></Allow>} />
         <Route path="billing/payments" element={<Allow permission="billing.read"><PaymentsPage /></Allow>} />
         <Route path="billing/credit-notes" element={<Allow permission="billing.read"><DocumentPage title="Credit notes" path="/billing/credit-notes" searchCustomers /></Allow>} />
-        <Route path="billing/settings" element={<Allow permission="settings.write"><BillingSettingsPage /></Allow>} />
+        <Route path="billing/settings" element={<Allow permission={['billing.read', 'settings.write']}><BillingSettingsPage /></Allow>} />
         <Route path="purchasing" element={<Allow permission="purchasing.read"><PurchasingPage /></Allow>} />
         <Route path="expenses" element={<Allow permission="expenses.read"><ExpensesPage /></Allow>} />
         <Route path="reports" element={<Allow permission="reports.read"><ReportsPage /></Allow>} />

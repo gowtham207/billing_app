@@ -14,13 +14,14 @@ const STANDARD_RATES = [0, 5, 12, 18, 28]
 export function BillingSettingsPage() {
   const session = useSession()
   const [params] = useSearchParams()
-  const printing = params.get('tab') === 'printing'
+  const canEditBilling = session.can('billing.write')
+  const printing = !canEditBilling || params.get('tab') === 'printing'
   return <div className="space-y-4">
     <PageHeader title="Billing settings" />
-    <nav className="flex flex-wrap gap-2 border-b border-line pb-2" aria-label="Billing settings tabs">
+    {canEditBilling && <nav className="flex flex-wrap gap-2 border-b border-line pb-2" aria-label="Billing settings tabs">
       <Link to="/billing/settings" aria-current={printing ? undefined : 'page'} className={`rounded-lg px-3 py-2 text-sm font-semibold ${printing ? 'text-muted' : 'bg-(--brand-soft) text-ink'}`}>General</Link>
       <Link to="/billing/settings?tab=printing" aria-current={printing ? 'page' : undefined} className={`rounded-lg px-3 py-2 text-sm font-semibold ${printing ? 'bg-(--brand-soft) text-ink' : 'text-muted'}`}>Bill printing</Link>
-    </nav>
+    </nav>}
     {printing ? session.organizationId && <BillPrintingSettings key={session.organizationId} organizationId={session.organizationId} /> : <GeneralBillingSettings />}
   </div>
 }

@@ -158,6 +158,7 @@ export type MembershipMap = {
   organization_code: string
   member_status: string
   roles: string[]
+  role_ids: string[]
   branches: string[]
 }
 
@@ -166,6 +167,7 @@ export type Permission = {
   permission_key: string
   module_key: string
   description: string | null
+  is_builtin: boolean
 }
 
 export type AdminAccount = {
@@ -190,28 +192,52 @@ export type AdminOverview = {
   administrators: number
 }
 
-export type PaymentDeletion = {
+export type UserAuditEntry = {
   id: string
-  organization_id: string | null
+  actor_user_id: string | null
+  actor_email: string | null
+  organization_name: string | null
+  action: string
+  entity_type: string
+  entity_id: string | null
+  created_at: string
+}
+
+type UserAuditPage = Page<UserAuditEntry> & { user: Pick<User, 'full_name' | 'email'> | null }
+
+export type FinancialAuditSnapshot = {
+  payment_no?: string
+  payment_date?: string
+  invoice_no?: string | null
+  invoice_date?: string
+  amount?: string
+  currency?: string
+  status?: string | null
+  direction?: 'in' | 'out'
+  reference_no?: string | null
+  customer_id?: string | null
+  supplier_id?: string | null
+  replacement_id?: string
+  allocations?: { invoice_id?: string; purchase_invoice_id?: string; invoice_no?: string; amount: string }[]
+}
+
+export type FinancialAuditEntry = {
+  id: string
   organization_name: string | null
   actor_email: string | null
-  payment_id: string | null
-  deleted_at: string
-  payment: {
-    payment_no: string
-    payment_date: string
-    amount: string
-    currency: string
-    status: string
-    customer_id: string
-    reference_no: string | null
-    allocations: { invoice_id?: string; purchase_invoice_id?: string; invoice_no?: string; amount: string }[]
-  } | null
+  entity_id: string | null
+  entity_type: 'payments' | 'sales_invoices' | 'purchase_invoices'
+  action: string
+  created_at: string
+  before: FinancialAuditSnapshot | null
+  after: FinancialAuditSnapshot | null
 }
 
 export const adminApi = {
-  paymentDeletions: (page: number, organizationId: string) =>
-    api.get<Page<PaymentDeletion>>('/admin/payment-deletions', { params: { page, organization_id: organizationId || undefined } }).then((response) => response.data),
+  auditLogs: (page: number, userId?: string) =>
+    api.get<UserAuditPage>('/admin/audit-logs', { params: { page, user_id: userId } }).then((response) => response.data),
+  paymentAudit: (page: number, filters: { organization_id?: string; entity_type?: string; action?: string }) =>
+    api.get<Page<FinancialAuditEntry>>('/admin/payment-audit', { params: { page, ...filters } }).then((response) => response.data),
   overview: (days: number) => api.get<AdminOverview>('/admin/overview', { params: { days } }).then((response) => response.data),
   login: (email: string, password: string) => api.post('/admin/auth/login', { email, password }).then((response) => response.data),
   me: () => api.get<{ user: AdminAccount }>('/admin/auth/me').then((response) => response.data),
@@ -231,7 +257,7 @@ export const adminApi = {
   inviteMember: (id: string, body: { email: string; full_name: string; password?: string }) => api.post<{ temporary_password?: string }>(`/admin/organizations/${id}/members`, body).then((response) => response.data),
   setMemberStatus: (orgId: string, memberId: string, member_status: string) => api.patch(`/admin/organizations/${orgId}/members/${memberId}`, { member_status }),
   roles: (id: string) => api.get<Page<Role>>(`/admin/organizations/${id}/roles`).then((response) => response.data),
-  createRole: (id: string, body: { role_key: string; name: string; description?: string }) => api.post(`/admin/organizations/${id}/roles`, body),
+  createRole: (id: string, body: { role_key: string; name: string; description?: string }) => api.post<Role>(`/admin/organizations/${id}/roles`, body),
   deleteRole: (orgId: string, roleId: string) => api.delete(`/admin/organizations/${orgId}/roles/${roleId}`),
   rolePermissions: (orgId: string, roleId: string) => api.get<{ permission_ids: string[] }>(`/admin/organizations/${orgId}/roles/${roleId}/permissions`).then((response) => response.data),
   setRolePermissions: (orgId: string, roleId: string, ids: string[]) => api.put(`/admin/organizations/${orgId}/roles/${roleId}/permissions`, { ids }),
@@ -239,6 +265,10 @@ export const adminApi = {
   mapUser: (body: { user_id: string; organization_id: string; role_id?: string; branch_id?: string; member_status?: string }) => api.post('/admin/memberships', body),
   mapUsers: (body: { user_id: string; organizations: { organization_id: string; role_id?: string; branch_id?: string }[] }) => api.post('/admin/memberships/bulk', body),
   unmapUser: (organizationId: string, memberId: string) => api.delete(`/admin/memberships/${organizationId}/${memberId}`),
+  setMembershipRoles: (organizationId: string, memberId: string, ids: string[]) =>
+    api.put(`/admin/memberships/${organizationId}/${memberId}/roles`, { ids }),
+  addMembershipRole: (organizationId: string, memberId: string, roleId: string) =>
+    api.put(`/admin/memberships/${organizationId}/${memberId}/roles/${roleId}`),
   users: (q = '') => api.get<Page<User>>('/admin/users', { params: { q, page_size: 100 } }).then((response) => response.data),
   createUser: (body: { email: string; full_name: string; password: string; phone?: string }) => api.post<User>('/admin/users', body).then((response) => response.data),
   updateUser: (id: string, body: { is_active?: boolean; full_name?: string; email?: string; phone?: string | null; password?: string }) => api.patch(`/admin/users/${id}`, body),

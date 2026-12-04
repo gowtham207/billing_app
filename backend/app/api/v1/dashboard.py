@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.deps import Context, get_db, require_org, require_write
+from app.core.deps import Context, _feature_enabled, get_db, has_permission, require_org, require_write
 from app.models import AuditLog, Customer, Lead, Payment, Product, SalesInvoice, StatusHistory
 from app.schemas.generated import PaymentRead, SalesInvoiceRead
 from app.services.reports import expense_rows, grouped_chart, low_stock, money_float, not_cancelled, overview, profit_loss, purchase_rows, sales_rows, top_customers, top_products
@@ -21,8 +21,6 @@ def _dashboard_guard(request: Request, db: Session = Depends(get_db), ctx: Conte
     name = request.url.path.rstrip("/").split("/")[-1]
     permission = _DASHBOARD_READ.get(name, "reports.read")
     require_write(ctx, permission)
-    from app.core.deps import _feature_enabled
-
     feature = _FEATURE.get(permission)
     if feature and ctx.organization_id and not _feature_enabled(db, ctx.organization_id, feature):
         raise HTTPException(status_code=403, detail="This feature is turned off for the organization")
@@ -49,7 +47,7 @@ _DASHBOARD_READ = {
     "purchase-summary": "purchasing.read",
     "purchase-chart": "purchasing.read",
     "cash-flow": "billing.read",
-    "activity-feed": "crm.read",
+    "activity-feed": "access.manage",
 }
 
 
@@ -59,7 +57,17 @@ def _dump(model, rows):
 
 @router.get("/overview")
 def dashboard_overview(db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    return overview(db, ctx.organization_id)
+    fields = overview(db, ctx.organization_id)
+    for permission, keys in {
+        "crm.read": ("customers", "leads"),
+        "purchasing.read": ("purchases",),
+        "expenses.read": ("expenses",),
+        "inventory.read": ("products",),
+    }.items():
+        if not has_permission(ctx, permission) or not _feature_enabled(db, ctx.organization_id, _FEATURE[permission]):
+            for key in keys:
+                fields.pop(key)
+    return fields
 
 
 @router.get("/sales-summary")
@@ -164,6 +172,9 @@ def purchase_chart(db: Session = Depends(get_db), ctx: Context = Depends(require
 
 @router.get("/cash-flow")
 def cash_flow(db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
+    require_write(ctx, "purchasing.read")
+    if not _feature_enabled(db, ctx.organization_id, "purchasing"):
+        raise HTTPException(status_code=403, detail="This feature is turned off for the organization")
     inflow = db.scalar(
         select(func.coalesce(func.sum(Payment.amount), 0)).where(Payment.organization_id == ctx.organization_id, Payment.payment_direction == "in")
     )

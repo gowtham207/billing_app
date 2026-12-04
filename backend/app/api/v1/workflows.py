@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.core.deps import Context, get_db, require_org, require_write
+from app.core.deps import Context, _feature_enabled, get_db, has_permission, require_org, require_write
 from app.models import (
     CreditNote,
     Expense,
@@ -169,6 +169,11 @@ def transition(body: TransitionRequest, db: Session = Depends(get_db), ctx: Cont
     if spec is None:
         raise HTTPException(status_code=422, detail="Unknown entity type")
     model, module_key, entity_key = spec
+    require_write(ctx, f"{module_key}.write")
+    if not _feature_enabled(db, ctx.organization_id, module_key):
+        raise HTTPException(status_code=403, detail="This feature is turned off for the organization")
+    if body.module_key and body.module_key != module_key:
+        raise HTTPException(status_code=422, detail="The module does not match the entity")
     obj = get_scoped(db, model, body.entity_id, ctx.organization_id)
     if body.to_status_id is not None:
         status = get_scoped(db, StatusDefinition, body.to_status_id, ctx.organization_id)
@@ -181,7 +186,7 @@ def transition(body: TransitionRequest, db: Session = Depends(get_db), ctx: Cont
         db,
         obj,
         ctx=ctx,
-        module_key=body.module_key or module_key,
+        module_key=module_key,
         entity_key=entity_key,
         status_key=status_name,
         remarks=body.remarks,
@@ -199,7 +204,14 @@ def history(
     db: Session = Depends(get_db),
     ctx: Context = Depends(require_org),
 ):
-    stmt = select(StatusHistory).where(StatusHistory.organization_id == ctx.organization_id)
+    allowed_modules = [
+        module for module in {spec[1] for spec in ENTITIES.values()}
+        if has_permission(ctx, f"{module}.read") and _feature_enabled(db, ctx.organization_id, module)
+    ]
+    stmt = select(StatusHistory).where(
+        StatusHistory.organization_id == ctx.organization_id,
+        StatusHistory.module_key.in_(allowed_modules),
+    )
     if module_key:
         stmt = stmt.where(StatusHistory.module_key == module_key)
     if entity_type:

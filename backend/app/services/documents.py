@@ -37,7 +37,7 @@ from app.models import (
     StockTransferItem,
     SupplierPayment,
 )
-from app.services.common import allocate_number, apply_movement, audit, ensure_mutable, get_scoped, money, quantity, set_status, status_key
+from app.services.common import allocate_number, apply_movement, audit, ensure_mutable, get_scoped, invoice_audit_snapshot, money, quantity, set_status, status_key
 
 
 def _header_totals(lines: list[dict], *, price_key: str, discount_key: str = "discount_amount", tax_key: str = "tax_amount", shipping=0):
@@ -354,6 +354,7 @@ def _issue_invoice_stock(db: Session, ctx: Context, invoice: SalesInvoice) -> No
 
 def update_sales_invoice(db: Session, ctx: Context, invoice: SalesInvoice, body) -> SalesInvoice:
     current = status_key(db, invoice.status_id)
+    before = invoice_audit_snapshot(invoice, current)
     if current == "cancelled":
         raise HTTPException(status_code=409, detail="Cancelled invoices cannot be edited")
     get_scoped(db, Customer, body.customer_id, ctx.organization_id)
@@ -412,6 +413,8 @@ def update_sales_invoice(db: Session, ctx: Context, invoice: SalesInvoice, body)
         set_status(db, invoice, ctx=ctx, module_key="billing", entity_key="sales_invoice", status_key="draft")
     db.flush()
     db.refresh(invoice)
+    audit(db, ctx, "update", "sales_invoices", invoice.id, before_data=before,
+          after_data=invoice_audit_snapshot(invoice, status_key(db, invoice.status_id)))
     return invoice
 
 
@@ -700,6 +703,20 @@ def complete_transfer(db: Session, ctx: Context, transfer: StockTransfer) -> Sto
     return transfer
 
 
+def _payment_audit_snapshot(payment: Payment) -> dict:
+    return {
+        "payment_no": payment.payment_no,
+        "payment_date": payment.payment_date.isoformat(),
+        "amount": str(payment.amount),
+        "currency": payment.currency.strip(),
+        "status": payment.payment_status,
+        "direction": payment.payment_direction,
+        "customer_id": str(payment.customer_id) if payment.customer_id else None,
+        "supplier_id": str(payment.supplier_id) if payment.supplier_id else None,
+        "reference_no": payment.reference_no,
+    }
+
+
 def record_payment(db: Session, ctx: Context, *, direction: str, body) -> Payment:
     payment = Payment(
         organization_id=ctx.organization_id,
@@ -719,6 +736,7 @@ def record_payment(db: Session, ctx: Context, *, direction: str, body) -> Paymen
     db.add(payment)
     db.flush()
     db.refresh(payment)
+    audit(db, ctx, "create", "payments", payment.id, after_data=_payment_audit_snapshot(payment))
     return payment
 
 
@@ -733,6 +751,7 @@ def allocate_customer_payment(db: Session, ctx: Context, payment: Payment, alloc
         for row in db.scalars(select(InvoicePayment).where(InvoicePayment.payment_id == payment.id)).all()
     )
     remaining = money(payment.amount - already)
+    applied = []
     for allocation in sorted(allocations, key=lambda item: item.invoice_id):
         amount = money(allocation.amount)
         if amount > remaining:
@@ -752,8 +771,11 @@ def allocate_customer_payment(db: Session, ctx: Context, payment: Payment, alloc
         )
         invoice.amount_paid = money(invoice.amount_paid + amount)
         remaining = money(remaining - amount)
+        applied.append({"invoice_id": str(invoice.id), "invoice_no": invoice.invoice_no, "amount": str(amount)})
     db.flush()
     db.refresh(payment)
+    if applied:
+        audit(db, ctx, "allocate", "payments", payment.id, after_data={**_payment_audit_snapshot(payment), "allocations": applied})
     return payment
 
 
@@ -768,6 +790,7 @@ def allocate_supplier_payment(db: Session, ctx: Context, payment: Payment, alloc
         for row in db.scalars(select(SupplierPayment).where(SupplierPayment.payment_id == payment.id)).all()
     )
     remaining = money(payment.amount - already)
+    applied = []
     for allocation in sorted(allocations, key=lambda item: item.purchase_invoice_id):
         amount = money(allocation.amount)
         if amount > remaining:
@@ -785,8 +808,11 @@ def allocate_supplier_payment(db: Session, ctx: Context, payment: Payment, alloc
         )
         invoice.amount_paid = money(invoice.amount_paid + amount)
         remaining = money(remaining - amount)
+        applied.append({"purchase_invoice_id": str(invoice.id), "invoice_no": invoice.purchase_invoice_no, "amount": str(amount)})
     db.flush()
     db.refresh(payment)
+    if applied:
+        audit(db, ctx, "allocate", "payments", payment.id, after_data={**_payment_audit_snapshot(payment), "allocations": applied})
     return payment
 
 
@@ -822,13 +848,7 @@ def delete_customer_payment(db: Session, ctx: Context, payment_id) -> None:
         raise HTTPException(status_code=404, detail="Customer payment not found")
     allocations = _reverse_payment_allocations(db, payment)
     audit(db, ctx, "delete", "payments", payment.id, before_data={
-        "payment_no": payment.payment_no,
-        "payment_date": payment.payment_date.isoformat(),
-        "amount": str(payment.amount),
-        "currency": payment.currency.strip(),
-        "status": payment.payment_status,
-        "customer_id": str(payment.customer_id),
-        "reference_no": payment.reference_no,
+        **_payment_audit_snapshot(payment),
         "actor_email": ctx.user.email,
         "allocations": allocations,
     })
@@ -842,10 +862,11 @@ def refund_payment(db: Session, ctx: Context, payment: Payment) -> Payment:
     payment = get_scoped(db, Payment, payment.id, ctx.organization_id, lock=True)
     if payment.payment_status == "refunded":
         raise HTTPException(status_code=409, detail="Payment is already refunded")
-    _reverse_payment_allocations(db, payment)
+    before = {**_payment_audit_snapshot(payment), "allocations": _reverse_payment_allocations(db, payment)}
     payment.payment_status = "refunded"
     db.flush()
     db.refresh(payment)
+    audit(db, ctx, "refund", "payments", payment.id, before_data=before, after_data=_payment_audit_snapshot(payment))
     return payment
 
 

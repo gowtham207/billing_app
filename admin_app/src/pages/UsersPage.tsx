@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Building2, MapPin, Pencil, Plus, Search } from 'lucide-react'
+import { Building2, History, MapPin, Pencil, Plus, Search } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { adminApi, apiError, type MembershipMap, type User } from '@/api'
 import { Button, Field, Modal, PageHeader, SelectField, useToast } from '@/ui'
 
@@ -170,6 +171,9 @@ export function UsersPage() {
                   <td className="px-4 py-3 text-muted">{roles.length ? roles.join(', ') : '—'}</td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-2">
+                      <Link to={`/users/${user.id}/audit`} aria-label={`View audit for ${user.full_name}`} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm font-medium hover:bg-brand/10">
+                        <History size={14} /> Audit
+                      </Link>
                       <button type="button" className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-sm font-medium hover:bg-brand/10" onClick={() => openEdit(user)}>
                         <Pencil size={14} /> Edit
                       </button>
@@ -302,10 +306,16 @@ function OrgRoleBranch({ pick, onChange }: { pick: OrgPick; onChange: (pick: Org
   const branches = useQuery({ queryKey: ['admin-branches', pick.organization_id], queryFn: () => adminApi.branches(pick.organization_id) })
   return (
     <div className="mt-2 grid gap-2 pl-6 sm:grid-cols-2">
-      <SelectField label="Role" value={pick.role_id} onChange={(event) => onChange({ ...pick, role_id: event.target.value })}>
-        <option value="">No role</option>
-        {(roles.data?.items ?? []).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
-      </SelectField>
+      <div className="space-y-1">
+        <SelectField label="Role" value={pick.role_id} disabled={!roles.isSuccess} onChange={(event) => onChange({ ...pick, role_id: event.target.value })}>
+          <option value="">{roles.isPending ? 'Loading roles…' : 'No role'}</option>
+          {(roles.data?.items ?? []).filter((role) => role.role_key !== 'owner').map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+        </SelectField>
+        {roles.isError && <p role="alert" className="text-xs text-danger">{apiError(roles.error)}</p>}
+        {roles.isSuccess && roles.data.items.every((role) => role.role_key === 'owner') && (
+          <Link to={`/organizations/${pick.organization_id}`} className="text-xs text-brand hover:underline">Create a role in this organization</Link>
+        )}
+      </div>
       <SelectField label="Branch" value={pick.branch_id} onChange={(event) => onChange({ ...pick, branch_id: event.target.value })}>
         <option value="">No branch</option>
         {(branches.data ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
@@ -315,20 +325,70 @@ function OrgRoleBranch({ pick, onChange }: { pick: OrgPick; onChange: (pick: Org
 }
 
 function CurrentAccess({ userId, rows, onRemove }: { userId: string; rows: MembershipMap[]; onRemove: (row: MembershipMap) => void }) {
+  const [editingRoles, setEditingRoles] = useState<string | null>(null)
   const own = rows.filter((row) => row.user_id === userId)
   if (!userId) return null
   if (own.length === 0) return <p className="text-sm text-muted">This user is not in an organisation yet.</p>
   return (
     <ul className="space-y-2">
       {own.map((row) => (
-        <li key={row.id} className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2 text-sm">
-          <div>
-            <p className="font-medium">{row.organization_name}</p>
-            <p className="text-xs text-muted">{[row.roles.join(', ') || 'No role', row.branches.join(', ') || 'No branch'].join(' · ')}</p>
+        <li key={row.id} className="rounded-lg border border-line px-3 py-2 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-medium">{row.organization_name}</p>
+              <p className="text-xs text-muted">{[row.roles.join(', ') || 'No role', row.branches.join(', ') || 'No branch'].join(' · ')}</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <button type="button" className="font-medium text-brand" aria-expanded={editingRoles === row.id} onClick={() => setEditingRoles(editingRoles === row.id ? null : row.id)}>Edit roles</button>
+              <button type="button" className="text-danger" onClick={() => onRemove(row)}>Remove</button>
+            </div>
           </div>
-          <button type="button" className="text-sm text-danger" onClick={() => onRemove(row)}>Remove</button>
+          {editingRoles === row.id && <MembershipRoles row={row} onSave={() => setEditingRoles(null)} />}
         </li>
       ))}
     </ul>
+  )
+}
+
+function MembershipRoles({ row, onSave }: { row: MembershipMap; onSave: () => void }) {
+  const [selected, setSelected] = useState(row.role_ids)
+  const save = usePendingAction()
+  const toast = useToast()
+  const queryClient = useQueryClient()
+  const roles = useQuery({ queryKey: ['admin-roles', row.organization_id], queryFn: () => adminApi.roles(row.organization_id) })
+  const options = (roles.data?.items ?? []).filter((role) => role.role_key !== 'owner' || row.role_ids.includes(role.id))
+  const changed = selected.length !== row.role_ids.length || selected.some((id) => !row.role_ids.includes(id))
+
+  return (
+    <fieldset className="mt-3 space-y-2 border-t border-line pt-3" disabled={save.pending}>
+      <legend className="sr-only">Roles for {row.organization_name}</legend>
+      {roles.isPending && <p className="text-muted">Loading roles…</p>}
+      {roles.isError && <p role="alert">{apiError(roles.error)}</p>}
+      {roles.isSuccess && options.length === 0 && (
+        <Link to={`/organizations/${row.organization_id}`} className="text-brand hover:underline">Create a role in {row.organization_name}</Link>
+      )}
+      {options.map((role) => (
+        <label key={role.id} className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            className="size-4 accent-brand"
+            checked={selected.includes(role.id)}
+            disabled={role.role_key === 'owner'}
+            onChange={(event) => setSelected(event.target.checked ? [...selected, role.id] : selected.filter((id) => id !== role.id))}
+          />
+          {role.name}
+        </label>
+      ))}
+      <Button type="button" disabled={!roles.isSuccess || !changed} pendingLabel={save.pending ? 'Saving roles…' : undefined} onClick={() => void save.run(async () => {
+        try {
+          await adminApi.setMembershipRoles(row.organization_id, row.id, selected)
+          await queryClient.invalidateQueries({ queryKey: ['admin-memberships'] })
+          toast('Roles updated')
+          onSave()
+        } catch (error) {
+          toast(apiError(error), 'error')
+        }
+      })}>Save roles</Button>
+    </fieldset>
   )
 }

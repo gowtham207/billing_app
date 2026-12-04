@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -33,6 +34,15 @@ from app.services.auth_service import find_user, provision_organization
 from app.services.common import apply_update, create_model, delete_model, list_where, paginate
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
+
+BUILT_IN_PERMISSIONS = {
+    *(f"{module}.{action}" for module in ("billing", "crm", "expenses", "inventory", "purchasing", "reports") for action in ("read", "write")),
+    "settings.write", "access.manage", "workflows.manage",
+}
+
+
+class AdminPermissionRead(PermissionRead):
+    is_builtin: bool
 
 
 class AdminOrganizationCreate(BaseModel):
@@ -145,6 +155,98 @@ def overview(
         "modules": list(modules.values()),
         "users": db.scalar(select(func.count()).select_from(User)),
         "administrators": db.scalar(select(func.count()).select_from(AdminUser).where(AdminUser.is_active.is_(True))),
+    }
+
+
+@router.get("/audit-logs")
+def list_user_audit_logs(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+    user_id: uuid.UUID | None = None,
+    db: Session = Depends(get_db),
+    ctx: Context = Depends(require_admin),
+):
+    filters = []
+    user = None
+    if user_id is not None:
+        user = db.get(User, user_id)
+        if user is None:
+            raise HTTPException(status_code=404, detail="User not found")
+        filters.append(AuditLog.actor_user_id == user_id)
+
+    total = db.scalar(select(func.count()).select_from(AuditLog).where(*filters))
+    rows = db.execute(
+        select(
+            AuditLog.id,
+            AuditLog.actor_user_id,
+            User.email.label("actor_email"),
+            Organization.display_name.label("organization_name"),
+            AuditLog.action,
+            AuditLog.entity_type,
+            AuditLog.entity_id,
+            AuditLog.created_at,
+        )
+        .outerjoin(Organization, Organization.id == AuditLog.organization_id)
+        .outerjoin(User, User.id == AuditLog.actor_user_id)
+        .where(*filters)
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).mappings()
+    return {
+        "items": [dict(row) for row in rows],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "user": {"full_name": user.full_name, "email": user.email} if user else None,
+    }
+
+
+@router.get("/payment-audit")
+def list_payment_audit(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+    organization_id: uuid.UUID | None = None,
+    entity_type: Literal["payments", "sales_invoices", "purchase_invoices"] | None = None,
+    action: Literal["existing", "create", "update", "status_change", "allocate", "refund", "delete"] | None = None,
+    db: Session = Depends(get_db),
+    ctx: Context = Depends(require_admin),
+):
+    filters = [AuditLog.entity_type.in_(("payments", "sales_invoices", "purchase_invoices"))]
+    if organization_id is not None:
+        filters.append(AuditLog.organization_id == organization_id)
+    if entity_type is not None:
+        filters.append(AuditLog.entity_type == entity_type)
+    if action is not None:
+        filters.append(AuditLog.action == action)
+    total = db.scalar(select(func.count()).select_from(AuditLog).where(*filters))
+    rows = db.execute(
+        select(AuditLog, Organization.display_name, User.email)
+        .outerjoin(Organization, Organization.id == AuditLog.organization_id)
+        .outerjoin(User, User.id == AuditLog.actor_user_id)
+        .where(*filters)
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return {
+        "items": [
+            {
+                "id": str(entry.id),
+                "organization_name": organization_name,
+                "actor_email": (entry.before_data or {}).get("actor_email") or email,
+                "entity_id": entry.entity_id,
+                "entity_type": entry.entity_type,
+                "action": entry.action,
+                "created_at": entry.created_at,
+                "before": entry.before_data,
+                "after": entry.after_data,
+            }
+            for entry, organization_name, email in rows
+        ],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
     }
 
 
@@ -325,7 +427,7 @@ def delete_organization(id: uuid.UUID, db: Session = Depends(get_db), ctx: Conte
     return Response(status_code=204)
 
 
-@router.get("/permissions", response_model=list[PermissionRead])
+@router.get("/permissions", response_model=list[AdminPermissionRead])
 def list_permissions(
     q: str | None = None,
     module_key: str | None = None,
@@ -338,7 +440,10 @@ def list_permissions(
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(or_(Permission.permission_key.ilike(like), Permission.description.ilike(like)))
-    return db.scalars(stmt).all()
+    return [
+        AdminPermissionRead(**PermissionRead.model_validate(row).model_dump(), is_builtin=row.permission_key in BUILT_IN_PERMISSIONS)
+        for row in db.scalars(stmt)
+    ]
 
 
 @router.post("/permissions", response_model=PermissionRead, status_code=201)
@@ -363,6 +468,8 @@ def update_permission(id: uuid.UUID, body: PermissionUpdate, db: Session = Depen
     row = db.get(Permission, id)
     if row is None:
         raise HTTPException(status_code=404, detail="Permission not found")
+    if row.permission_key in BUILT_IN_PERMISSIONS and body.permission_key not in (None, row.permission_key):
+        raise HTTPException(status_code=422, detail="Built-in permission keys cannot be renamed")
     for key, value in body.model_dump(exclude_unset=True).items():
         setattr(row, key, value)
     db.flush()
@@ -375,6 +482,8 @@ def delete_permission(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context
     row = db.get(Permission, id)
     if row is None:
         raise HTTPException(status_code=404, detail="Permission not found")
+    if row.permission_key in BUILT_IN_PERMISSIONS:
+        raise HTTPException(status_code=422, detail="Built-in permissions cannot be deleted")
     db.delete(row)
     db.flush()
     return Response(status_code=204)
@@ -504,10 +613,11 @@ def list_memberships(db: Session = Depends(get_db), ctx: Context = Depends(requi
             .order_by(User.full_name)
         ).all()
         for member, user in members:
-            role_names = db.scalars(
-                select(Role.name)
+            roles = db.execute(
+                select(Role.id, Role.name)
                 .join(MemberRole, (MemberRole.role_id == Role.id) & (MemberRole.organization_id == Role.organization_id))
                 .where(MemberRole.organization_id == organization.id, MemberRole.member_id == member.id)
+                .order_by(Role.name, Role.id)
             ).all()
             branch_names = db.scalars(
                 select(Branch.name)
@@ -524,7 +634,8 @@ def list_memberships(db: Session = Depends(get_db), ctx: Context = Depends(requi
                 "organization_name": organization.display_name,
                 "organization_code": organization.code,
                 "member_status": member.member_status,
-                "roles": list(role_names),
+                "roles": [role.name for role in roles],
+                "role_ids": [role.id for role in roles],
                 "branches": list(branch_names),
             })
     return rows
@@ -570,6 +681,8 @@ def map_membership(body: MembershipMap, db: Session = Depends(get_db), ctx: Cont
             )
         )
         if existing_role is None:
+            if role.role_key == "owner":
+                raise HTTPException(status_code=422, detail="The owner role stays with the organization owner")
             db.add(MemberRole(organization_id=organization.id, member_id=member.id, role_id=role.id))
             db.flush()
     if body.branch_id is not None:
@@ -615,6 +728,81 @@ def map_memberships(body: MembershipBulk, db: Session = Depends(get_db), ctx: Co
             )
         )
     return created
+
+
+def _membership_for_role_update(db: Session, organization_id: uuid.UUID, member_id: uuid.UUID) -> OrganizationMember:
+    member = db.scalar(
+        select(OrganizationMember)
+        .join(User, User.id == OrganizationMember.user_id)
+        .where(
+            OrganizationMember.id == member_id,
+            OrganizationMember.organization_id == organization_id,
+            OrganizationMember.member_status != "removed",
+            User.is_platform_admin.is_(False),
+        )
+        .with_for_update(of=OrganizationMember)
+    )
+    if member is None:
+        raise HTTPException(status_code=404, detail="Mapping not found")
+    return member
+
+
+@router.put("/memberships/{organization_id}/{member_id}/roles/{role_id}", status_code=204)
+def add_membership_role(
+    organization_id: uuid.UUID,
+    member_id: uuid.UUID,
+    role_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    ctx: Context = Depends(require_admin),
+):
+    _scope(db, organization_id, ctx)
+    _membership_for_role_update(db, organization_id, member_id)
+    role = db.get(Role, role_id)
+    if role is None or role.organization_id != organization_id:
+        raise HTTPException(status_code=404, detail="Role not found in this organization")
+    if role.role_key == "owner":
+        raise HTTPException(status_code=422, detail="The owner role stays with the organization owner")
+    db.execute(insert(MemberRole).values(
+        organization_id=organization_id, member_id=member_id, role_id=role_id,
+    ).on_conflict_do_nothing())
+    return Response(status_code=204)
+
+
+@router.put("/memberships/{organization_id}/{member_id}/roles")
+def set_membership_roles(
+    organization_id: uuid.UUID,
+    member_id: uuid.UUID,
+    body: IdList,
+    db: Session = Depends(get_db),
+    ctx: Context = Depends(require_admin),
+):
+    _scope(db, organization_id, ctx)
+    _membership_for_role_update(db, organization_id, member_id)
+
+    requested = set(body.ids)
+    existing = {
+        assignment.role_id: assignment
+        for assignment in db.scalars(select(MemberRole).where(
+            MemberRole.organization_id == organization_id,
+            MemberRole.member_id == member_id,
+        ))
+    }
+    roles = db.scalars(select(Role).where(
+        Role.organization_id == organization_id,
+        or_(Role.id.in_(requested), Role.role_key == "owner"),
+    )).all()
+    if requested.difference(role.id for role in roles):
+        raise HTTPException(status_code=404, detail="Role not found in this organization")
+    owner = next((role for role in roles if role.role_key == "owner"), None)
+    if owner is not None and (owner.id in existing) != (owner.id in requested):
+        raise HTTPException(status_code=422, detail="The owner role stays with the organization owner")
+
+    for role_id in existing.keys() - requested:
+        db.delete(existing[role_id])
+    for role_id in requested.difference(existing):
+        db.add(MemberRole(organization_id=organization_id, member_id=member_id, role_id=role_id))
+    db.flush()
+    return {"role_ids": list(dict.fromkeys(body.ids))}
 
 
 @router.delete("/memberships/{organization_id}/{member_id}", status_code=204)
@@ -715,6 +903,8 @@ def list_roles(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depe
 @router.post("/organizations/{id}/roles", response_model=RoleRead, status_code=201)
 def create_role(id: uuid.UUID, body: RoleCreate, db: Session = Depends(get_db), ctx: Context = Depends(require_admin)):
     scoped = _scope(db, id, ctx)
+    if body.role_key.strip().lower() == "owner":
+        raise HTTPException(status_code=422, detail="The owner role is reserved")
     data = body.model_dump(exclude_unset=True)
     data["organization_id"] = id
     data["is_system"] = False
@@ -727,6 +917,8 @@ def delete_role(id: uuid.UUID, role_id: uuid.UUID, db: Session = Depends(get_db)
     role = next((row for row in list_where(db, Role, id) if row.id == role_id), None)
     if role is None:
         raise HTTPException(status_code=404, detail="Role not found")
+    if role.is_system or role.role_key == "owner":
+        raise HTTPException(status_code=422, detail="This role cannot be deleted")
     delete_model(db, role, scoped)
     return Response(status_code=204)
 
@@ -743,13 +935,21 @@ def role_permissions(id: uuid.UUID, role_id: uuid.UUID, db: Session = Depends(ge
 @router.put("/organizations/{id}/roles/{role_id}/permissions")
 def assign_role_permissions(id: uuid.UUID, role_id: uuid.UUID, body: IdList, db: Session = Depends(get_db), ctx: Context = Depends(require_admin)):
     _scope(db, id, ctx)
-    if next((row for row in list_where(db, Role, id) if row.id == role_id), None) is None:
+    role = db.scalar(select(Role).where(Role.id == role_id, Role.organization_id == id).with_for_update())
+    if role is None:
         raise HTTPException(status_code=404, detail="Role not found")
+    if role.role_key == "owner":
+        raise HTTPException(status_code=422, detail="The owner role already has all permissions")
+    permission_ids = list(dict.fromkeys(body.ids))
+    if permission_ids:
+        count = db.scalar(select(func.count()).select_from(Permission).where(Permission.id.in_(permission_ids)))
+        if count != len(permission_ids):
+            raise HTTPException(status_code=404, detail="Permission not found")
     db.query(RolePermission).filter(RolePermission.organization_id == id, RolePermission.role_id == role_id).delete()
-    for permission_id in body.ids:
+    for permission_id in permission_ids:
         db.add(RolePermission(organization_id=id, role_id=role_id, permission_id=permission_id))
     db.flush()
-    return {"role_id": str(role_id), "permission_ids": [str(item) for item in body.ids]}
+    return {"role_id": str(role_id), "permission_ids": [str(item) for item in permission_ids]}
 
 
 def _admin_public(admin: AdminUser) -> dict:

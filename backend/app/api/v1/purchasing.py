@@ -24,7 +24,7 @@ from app.schemas.requests import (
     PurchaseInvoiceCreateRequest,
     PurchaseOrderCreateRequest,
 )
-from app.services.common import create_model, get_scoped, list_where, set_status, status_key
+from app.services.common import audit, create_model, get_scoped, invoice_audit_snapshot, list_where, set_status, status_key
 from app.services.documents import (
     allocate_supplier_payment,
     complete_receipt,
@@ -159,18 +159,23 @@ def get_invoice(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Dep
 @router.put("/invoices/{id}", response_model=PurchaseInvoiceRead)
 def update_invoice(id: uuid.UUID, body: PurchaseInvoiceCreateRequest, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     require_write(ctx, P)
-    current = get_scoped(db, PurchaseInvoice, id, ctx.organization_id)
-    if status_key(db, current.status_id) not in {None, "draft"}:
+    current = get_scoped(db, PurchaseInvoice, id, ctx.organization_id, lock=True)
+    status = status_key(db, current.status_id)
+    if status not in {None, "draft"}:
         raise HTTPException(status_code=409, detail="Only draft supplier invoices can be edited")
+    before = invoice_audit_snapshot(current, status)
     db.delete(current)
     db.flush()
-    return create_purchase_invoice(db, ctx, body)
+    replacement = create_purchase_invoice(db, ctx, body)
+    after = {**invoice_audit_snapshot(replacement, "draft"), "replacement_id": str(replacement.id)}
+    audit(db, ctx, "update", "purchase_invoices", id, before_data=before, after_data=after)
+    return replacement
 
 
 @router.post("/invoices/{id}/post", response_model=PurchaseInvoiceRead)
 def post_invoice(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     require_write(ctx, P)
-    return set_status(db, get_scoped(db, PurchaseInvoice, id, ctx.organization_id), ctx=ctx, module_key="purchasing", entity_key="purchase_invoice", status_key="posted")
+    return set_status(db, get_scoped(db, PurchaseInvoice, id, ctx.organization_id, lock=True), ctx=ctx, module_key="purchasing", entity_key="purchase_invoice", status_key="posted")
 
 
 @router.get("/supplier-payments")

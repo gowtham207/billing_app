@@ -7,13 +7,17 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.api.v1.mount import mount_collection, mount_item
-from app.core.deps import Context, get_db, require_org, require_write
+from app.core.deps import Context, get_db, module_access, require_org
 from app.models import Dashboard, DashboardWidget
 from app.schemas.generated import DashboardCreate, DashboardRead, DashboardUpdate, DashboardWidgetRead, DashboardWidgetUpdate
 from app.schemas.requests import LayoutUpdate
 from app.services.common import create_model, get_scoped
 
-router = APIRouter(prefix="/dashboards", tags=["Dashboard Builder"])
+router = APIRouter(
+    prefix="/dashboards",
+    tags=["Dashboard Builder"],
+    dependencies=[Depends(module_access("reports.read", "reports.write", "analytics"))],
+)
 
 
 class WidgetIn(BaseModel):
@@ -30,7 +34,6 @@ class WidgetIn(BaseModel):
 
 @router.put("/widgets/{widget_id}", response_model=DashboardWidgetRead)
 def update_widget(widget_id: uuid.UUID, body: DashboardWidgetUpdate, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    require_write(ctx, "reports.read")
     row = get_scoped(db, DashboardWidget, widget_id, ctx.organization_id)
     for key, value in body.model_dump(exclude_unset=True).items():
         setattr(row, key, value)
@@ -41,7 +44,6 @@ def update_widget(widget_id: uuid.UUID, body: DashboardWidgetUpdate, db: Session
 
 @router.delete("/widgets/{widget_id}", status_code=204)
 def delete_widget(widget_id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    require_write(ctx, "reports.read")
     db.delete(get_scoped(db, DashboardWidget, widget_id, ctx.organization_id))
     db.flush()
     return None
@@ -56,7 +58,6 @@ mount_collection(
     create=DashboardCreate,
     tag="Dashboard Builder",
     search=("name",),
-    permission="reports.read",
 )
 mount_item(
     router,
@@ -66,13 +67,11 @@ mount_item(
     read=DashboardRead,
     update=DashboardUpdate,
     tag="Dashboard Builder",
-    permission="reports.read",
 )
 
 
 @router.post("/{id}/set-default", response_model=DashboardRead)
 def set_default(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    require_write(ctx, "reports.read")
     row = get_scoped(db, Dashboard, id, ctx.organization_id)
     db.execute(update(Dashboard).where(Dashboard.organization_id == ctx.organization_id).values(is_default=False))
     db.flush()
@@ -94,7 +93,6 @@ def list_widgets(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = De
 
 @router.post("/{id}/widgets", response_model=DashboardWidgetRead, status_code=201)
 def add_widget(id: uuid.UUID, body: WidgetIn, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    require_write(ctx, "reports.read")
     get_scoped(db, Dashboard, id, ctx.organization_id)
     data = body.model_dump()
     data.update(organization_id=ctx.organization_id, dashboard_id=id)
@@ -103,7 +101,6 @@ def add_widget(id: uuid.UUID, body: WidgetIn, db: Session = Depends(get_db), ctx
 
 @router.put("/{id}/layout")
 def save_layout(id: uuid.UUID, body: LayoutUpdate, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    require_write(ctx, "reports.read")
     get_scoped(db, Dashboard, id, ctx.organization_id)
     for item in body.widgets:
         row = get_scoped(db, DashboardWidget, item.id, ctx.organization_id)

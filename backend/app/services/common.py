@@ -32,7 +32,10 @@ def quantity(value) -> Decimal:
     return Decimal(str(value or 0)).quantize(QTY, rounding=ROUND_HALF_UP)
 
 
-def audit(db: Session, ctx: Context | None, action: str, entity_type: str, entity_id: uuid.UUID | None, *, before_data: dict | None = None) -> None:
+def audit(
+    db: Session, ctx: Context | None, action: str, entity_type: str, entity_id: uuid.UUID | None,
+    *, before_data: dict | None = None, after_data: dict | None = None,
+) -> None:
     if ctx is None:
         return
     db.add(
@@ -43,8 +46,20 @@ def audit(db: Session, ctx: Context | None, action: str, entity_type: str, entit
             entity_type=entity_type,
             entity_id=entity_id,
             before_data=before_data,
+            after_data=after_data,
         )
     )
+
+
+def invoice_audit_snapshot(invoice, status: str | None) -> dict:
+    number = invoice.invoice_no if invoice.__tablename__ == "sales_invoices" else invoice.purchase_invoice_no
+    return {
+        "invoice_no": number,
+        "invoice_date": invoice.invoice_date.isoformat(),
+        "amount": str(invoice.grand_total),
+        "currency": invoice.currency.strip(),
+        "status": status,
+    }
 
 
 def paginate(
@@ -277,6 +292,14 @@ def set_status(
     )
     db.flush()
     db.refresh(obj)
+    if obj.__tablename__ in {"sales_invoices", "purchase_invoices"} and previous != status.id:
+        action = "create" if previous is None and status_key == "draft" else "status_change"
+        previous_status = db.get(StatusDefinition, previous) if previous is not None else None
+        audit(
+            db, ctx, action, obj.__tablename__, obj.id,
+            before_data={"status": previous_status.status_key} if previous_status else None,
+            after_data=invoice_audit_snapshot(obj, status_key),
+        )
     return obj
 
 

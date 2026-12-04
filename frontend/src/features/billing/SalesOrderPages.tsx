@@ -506,7 +506,7 @@ export function SalesOrderDetailPage() {
   return (
     <div className="space-y-4">
       <PageHeader title={data.order_no} subtitle={`${data.order_date} · ${status?.label ?? 'Draft'} · ${formatInr(data.grand_total)}`}>
-        {statusKey === 'draft' ? <Link to={`/billing/orders/${data.id}/edit`}><Button variant="secondary">Edit draft</Button></Link> : null}
+        {statusKey === 'draft' && session.can('billing.write') ? <Link to={`/billing/orders/${data.id}/edit`}><Button variant="secondary">Edit draft</Button></Link> : null}
         {statusKey === 'draft' ? <Button onClick={() => orderService.confirm(data.id).then(() => { toast('Sales order completed'); refresh() }).catch((error) => toast(apiError(error), 'error'))}>Complete order</Button> : null}
         {statusKey === 'confirmed' ? <Button onClick={() => orderService.convert(data.id).then((invoice) => { toast(`Invoice ${invoice.invoice_no} created`); navigate(`/billing/invoices/${invoice.id}`) }).catch((error) => toast(apiError(error), 'error'))}>Convert to invoice</Button> : null}
         {linked ? <Link to={`/billing/invoices/${linked.id}`}><Button variant="secondary">Open invoice</Button></Link> : null}

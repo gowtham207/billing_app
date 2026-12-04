@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { adminApi, apiError, type Permission } from '@/api'
 import { Button, DataTable, Field, PageHeader, useToast } from '@/ui'
 import { usePendingAction } from '@/usePendingAction'
@@ -13,7 +14,9 @@ export function PermissionsPage() {
   const query = useQuery({ queryKey: ['admin-permissions', q], queryFn: () => adminApi.permissions(q) })
   return (
     <div className="space-y-4">
-      <PageHeader title="Permissions" subtitle="Keys that roles can grant inside an organization." />
+      <PageHeader title="Permissions" subtitle="Keys that roles can grant inside an organization.">
+        <Link to="/roles" className="text-sm font-medium text-brand hover:underline">Manage roles</Link>
+      </PageHeader>
       <form className="panel grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-[1fr_0.9fr_1.35fr_auto]" aria-busy={createPermission.pending} onSubmit={(event) => {
         event.preventDefault()
         void createPermission.run(async () => {
@@ -41,7 +44,7 @@ export function PermissionsPage() {
           { key: 'module_key', label: 'Module', render: (item) => <span className="status status-info">{item.module_key}</span> },
           { key: 'permission_key', label: 'Permission', render: (item) => item.permission_key },
           { key: 'description', label: 'Description', render: (item) => item.description || '—' },
-          { key: 'action', label: '', render: (item) => <Button variant="ghost" className="text-danger" onClick={() => adminApi.deletePermission(item.id).then(() => queryClient.invalidateQueries({ queryKey: ['admin-permissions'] })).catch((error) => toast(apiError(error), 'error'))}>Delete</Button> },
+          { key: 'action', label: '', render: (item) => item.is_builtin ? <span className="text-xs text-muted">Built-in</span> : <Button variant="ghost" className="text-danger" onClick={() => adminApi.deletePermission(item.id).then(() => queryClient.invalidateQueries({ queryKey: ['admin-permissions'] })).catch((error) => toast(apiError(error), 'error'))}>Delete</Button> },
         ]}
       />
     </div>

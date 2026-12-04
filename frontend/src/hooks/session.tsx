@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { bindSession } from '@/services/api'
 import { authService } from '@/services/auth.service'
 import type { MeResponse, Membership, User } from '@/types/api'
@@ -71,6 +72,7 @@ function storeSession(next: Session, remember: boolean) {
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient()
   const rememberSession = useRef(!sessionStorage.getItem(STORAGE))
   const [session, setSession] = useState<Session>(readStored)
   const currentSession = useRef(session)
@@ -78,6 +80,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<'light' | 'dark'>(() => (localStorage.getItem(THEME) === 'dark' ? 'dark' : 'light'))
 
   const persist = (next: Session) => {
+    const previous = currentSession.current
+    if (previous.user?.id !== next.user?.id || previous.organizationId !== next.organizationId) {
+      queryClient.clear()
+    }
     currentSession.current = next
     setSession(next)
     storeSession(next, rememberSession.current)
@@ -113,10 +119,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }
 
   const refreshProfile = async () => {
+    const previous = currentSession.current
     const me = await authService.me()
+    const current = currentSession.current
+    if (!current.accessToken || current.organizationId !== previous.organizationId || current.user?.id !== previous.user?.id) return
     applyWorkspace(me)
     persist({
-      ...currentSession.current,
+      ...current,
       user: me.user,
       organizationId: me.organization_id,
       organizations: me.organizations,
@@ -135,6 +144,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // Restore the profile once when the stored token is first available.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    if (!ready || !session.accessToken) return
+    const onFocus = () => { void refreshProfile().catch(() => undefined) }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+    // The refresh reads the current credentials from the session ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, session.accessToken])
 
   const acceptTokens = async (tokens: { access_token: string; refresh_token: string; organization_id: string | null; user?: User }) => {
     const me = await authService.me(tokens.access_token)
@@ -185,7 +203,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [session, ready, theme],
   )
 
-  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
+  return (
+    <SessionContext.Provider value={value}>
+      <Fragment key={`${session.user?.id ?? ''}:${session.organizationId ?? ''}`}>{children}</Fragment>
+    </SessionContext.Provider>
+  )
 }
 
 export function useSession() {

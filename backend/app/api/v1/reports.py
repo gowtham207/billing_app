@@ -53,7 +53,7 @@ def list_kpis(db: Session = Depends(get_db), ctx: Context = Depends(require_org)
 
 @router.post("/saved", response_model=SavedReportRead, status_code=201)
 def save_report(body: SavedReportCreateRequest, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    require_write(ctx, "reports.read")
+    require_write(ctx, "reports.write")
     get_scoped(db, ReportDefinition, body.report_id, ctx.organization_id)
     return create_model(
         db,
@@ -82,14 +82,14 @@ def get_saved(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depen
 
 @router.delete("/saved/{id}", status_code=204)
 def delete_saved(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    require_write(ctx, "reports.read")
+    require_write(ctx, "reports.write")
     delete_model(db, get_scoped(db, SavedReport, id, ctx.organization_id), ctx)
     return None
 
 
 @router.post("/schedules", response_model=ReportScheduleRead, status_code=201)
 def create_schedule(body: ReportScheduleCreate, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    require_write(ctx, "reports.read")
+    require_write(ctx, "reports.write")
     data = body.model_dump(exclude_unset=True)
     data["organization_id"] = ctx.organization_id
     data["created_by"] = ctx.user.id
@@ -104,7 +104,7 @@ def list_schedules(page: int = 1, page_size: int = 20, db: Session = Depends(get
 
 @router.put("/schedules/{id}", response_model=ReportScheduleRead)
 def update_schedule(id: uuid.UUID, body: ReportScheduleUpdate, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    require_write(ctx, "reports.read")
+    require_write(ctx, "reports.write")
     row = get_scoped(db, ReportSchedule, id, ctx.organization_id)
     for key, value in body.model_dump(exclude_unset=True).items():
         setattr(row, key, value)
@@ -115,7 +115,7 @@ def update_schedule(id: uuid.UUID, body: ReportScheduleUpdate, db: Session = Dep
 
 @router.delete("/schedules/{id}", status_code=204)
 def delete_schedule(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    require_write(ctx, "reports.read")
+    require_write(ctx, "reports.write")
     delete_model(db, get_scoped(db, ReportSchedule, id, ctx.organization_id), ctx)
     return None
 

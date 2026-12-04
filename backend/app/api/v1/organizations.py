@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
 from app.core.database import set_organization
-from app.core.deps import Context, get_current_user, get_db, require_admin, require_org, require_write
+from app.core.deps import Context, get_current_user, get_db, require_admin, require_org, require_org_permission, require_write
 from app.models import Branch, Organization, OrganizationAddress
 from app.schemas.generated import (
     BranchCreate,
@@ -31,7 +31,7 @@ def _can_read(db: Session, ctx: Context, organization_id: uuid.UUID) -> Organiza
         return organization
     from sqlalchemy import text
 
-    rows = db.execute(text("SELECT organization_id FROM app.organizations_for_user(:user_id)"), {"user_id": ctx.user.id}).all()
+    rows = db.execute(text("SELECT organization_id FROM app.organizations_for_user(:user_id) WHERE member_status = 'active'"), {"user_id": ctx.user.id}).all()
     if organization_id not in {row.organization_id for row in rows}:
         raise HTTPException(status_code=404, detail="Organization not found")
     return organization
@@ -61,8 +61,9 @@ def get_organization(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context 
 @router.put("/{id}", response_model=OrganizationRead)
 def update_organization(id: uuid.UUID, body: OrganizationUpdate, db: Session = Depends(get_db), ctx: Context = Depends(get_current_user)):
     organization = _can_read(db, ctx, id)
-    require_write(ctx, "settings.write")
-    return apply_update(db, organization, body.model_dump(exclude_unset=True), ctx)
+    require_org_permission(ctx, id, "settings.write")
+    data = body.model_dump(exclude_unset=True, exclude={"status", "code"})
+    return apply_update(db, organization, data, ctx)
 
 
 @router.patch("/{id}/status", response_model=OrganizationRead)
@@ -95,7 +96,7 @@ def list_branches(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = D
 
 @router.post("/{id}/branches", response_model=BranchRead, status_code=201)
 def create_branch(id: uuid.UUID, body: BranchCreate, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    require_write(ctx, "settings.write")
+    require_org_permission(ctx, id, "settings.write")
     set_organization(db, id)
     data = body.model_dump(exclude_unset=True)
     data["organization_id"] = id
@@ -117,12 +118,13 @@ def delete_branch(branch_id: uuid.UUID, db: Session = Depends(get_db), ctx: Cont
 
 @router.get("/{id}/addresses", response_model=list[OrganizationAddressRead])
 def list_addresses(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
+    _can_read(db, ctx, id)
     return list_where(db, OrganizationAddress, id)
 
 
 @router.post("/{id}/addresses", response_model=OrganizationAddressRead, status_code=201)
 def create_address(id: uuid.UUID, body: OrganizationAddressCreate, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    require_write(ctx, "settings.write")
+    require_org_permission(ctx, id, "settings.write")
     data = body.model_dump(exclude_unset=True)
     data["organization_id"] = id
     return create_model(db, OrganizationAddress, data, ctx, "organization_addresses")

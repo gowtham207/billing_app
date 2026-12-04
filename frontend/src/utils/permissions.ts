@@ -38,6 +38,7 @@ const FEATURE_OF: Record<string, string> = {
   'expenses.read': 'expenses',
   'expenses.write': 'expenses',
   'reports.read': 'analytics',
+  'reports.write': 'analytics',
   'settings.write': 'settings',
   'access.manage': 'settings',
   'workflows.manage': 'crm',

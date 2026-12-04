@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.deps import Context, get_db, require_org, require_write
+from app.core.deps import Context, _feature_enabled, get_db, require_org, require_write
 from app.models import AnalysisSettings, AuditLog, BillingSettings, FileAttachment, Notification, Organization
 from app.schemas.generated import AnalysisSettingsUpdate, AuditLogRead, BillingSettingsUpdate, FileAttachmentRead, OrganizationUpdate
 from app.services.common import apply_update, get_scoped, paginate
@@ -21,6 +21,15 @@ class SettingsUpdate(BaseModel):
     organization: OrganizationUpdate | None = None
     billing: BillingSettingsUpdate | None = None
     analysis: AnalysisSettingsUpdate | None = None
+
+
+def _attachment_access(db: Session, ctx: Context, entity_type: str | None, *, write: bool = False) -> None:
+    if entity_type in {"product", "product_category"}:
+        require_write(ctx, "inventory.write" if write else "inventory.read")
+        if not _feature_enabled(db, ctx.organization_id, "inventory"):
+            raise HTTPException(status_code=403, detail="This feature is turned off for the organization")
+        return
+    require_write(ctx, "settings.write")
 
 
 def _root() -> Path:
@@ -44,6 +53,7 @@ def list_audit_logs(
     db: Session = Depends(get_db),
     ctx: Context = Depends(require_org),
 ):
+    require_write(ctx, "access.manage")
     stmt = select(AuditLog).where(AuditLog.organization_id == ctx.organization_id).order_by(AuditLog.created_at.desc())
     rows = db.scalars(stmt).all()
     start = (page - 1) * page_size
@@ -60,6 +70,7 @@ def list_attachments(
     db: Session = Depends(get_db),
     ctx: Context = Depends(require_org),
 ):
+    _attachment_access(db, ctx, entity_type)
     filters = []
     if entity_type:
         filters.append(FileAttachment.entity_type == entity_type)
@@ -76,6 +87,7 @@ async def upload_attachment(
     db: Session = Depends(get_db),
     ctx: Context = Depends(require_org),
 ):
+    _attachment_access(db, ctx, entity_type, write=True)
     payload = await file.read()
     if len(payload) > MAX_UPLOAD:
         raise HTTPException(status_code=413, detail="File is larger than 20 MB")
@@ -103,12 +115,15 @@ async def upload_attachment(
 
 @router.get("/attachments/{id}", response_model=FileAttachmentRead)
 def get_attachment(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    return get_scoped(db, FileAttachment, id, ctx.organization_id)
+    row = get_scoped(db, FileAttachment, id, ctx.organization_id)
+    _attachment_access(db, ctx, row.entity_type)
+    return row
 
 
 @router.get("/attachments/{id}/download")
 def download_attachment(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     row = get_scoped(db, FileAttachment, id, ctx.organization_id)
+    _attachment_access(db, ctx, row.entity_type)
     path = _safe_path(row.storage_key)
     if not path.is_file():
         raise HTTPException(status_code=404, detail="File is missing")
@@ -117,8 +132,8 @@ def download_attachment(id: uuid.UUID, db: Session = Depends(get_db), ctx: Conte
 
 @router.delete("/attachments/{id}", status_code=204)
 def delete_attachment(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
-    require_write(ctx, None)
     row = get_scoped(db, FileAttachment, id, ctx.organization_id)
+    _attachment_access(db, ctx, row.entity_type, write=True)
     path = _safe_path(row.storage_key)
     if path.is_file():
         path.unlink()
@@ -164,6 +179,7 @@ def _settings(db: Session, organization_id):
 
 @router.get("/settings")
 def get_settings(db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
+    require_write(ctx, "settings.write")
     organization, billing, analysis = _settings(db, ctx.organization_id)
     return {"organization": organization, "billing": billing, "analysis": analysis}
 

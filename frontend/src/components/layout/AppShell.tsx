@@ -37,7 +37,7 @@ import {
 } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useSession } from '@/hooks/session'
 import { accessService, dashboardService } from '@/services/dashboard.service'
 import './AppShell.css'
@@ -153,6 +153,7 @@ export function AppShell() {
   const compact = isDesktop && !expanded
   const crumbs = location.pathname.split('/').filter(Boolean)
   const organization = session.organizations.find((item) => item.id === session.organizationId)
+  const canViewDashboard = Boolean(session.organizationId) && ['billing.read', 'crm.read', 'inventory.read'].some(session.can)
 
   useEffect(() => {
     setMobileOpen(false)
@@ -197,6 +198,7 @@ export function AppShell() {
     .map((section) => ({
       ...section,
       items: section.items.flatMap((group) => {
+        if (group.to === '/' && !canViewDashboard) return []
         if (group.access && !session.can(group.access)) return []
         if (!group.children) return [group]
         const children = group.children.filter((child) => !child.access || session.can(child.access))
@@ -300,6 +302,12 @@ export function AppShell() {
   const flyoutGroup = menu.flatMap((section) => section.items).find((group) => group.label === flyout?.label)
   const canSearchCustomers = session.can('crm.read')
   const canSearchProducts = session.can('inventory.read')
+  const firstGroup = menu[0]?.items[0]
+  const landingPath = firstGroup?.children?.[0]?.to ?? firstGroup?.to
+
+  if (location.pathname === '/' && !canViewDashboard && landingPath) {
+    return <Navigate to={landingPath} replace />
+  }
 
   return (
     <div className="workspace-shell min-h-screen bg-canvas text-ink">
@@ -365,14 +373,16 @@ export function AppShell() {
               {organization ? <span>/ {organization.display_name}</span> : null}
               {crumbs.map((crumb, index) => <span key={`${crumb}-${index}`}>/ <button onClick={() => navigate(`/${crumbs.slice(0, index + 1).join('/')}`)} className="capitalize">{crumb.replaceAll('-', ' ')}</button></span>)}
             </nav>
-            <Outlet />
+            {location.pathname === '/' && !canViewDashboard ? (
+              <p className="panel p-4 text-sm text-muted">Your account has no accessible workspace pages. Ask your administrator to check your organization and role.</p>
+            ) : <Outlet />}
           </main>
-          <nav className="workspace-bottom-bar lg:hidden" aria-label="Quick navigation">
+          {canViewDashboard && <nav className="workspace-bottom-bar lg:hidden" aria-label="Quick navigation">
             <NavLink to="/" end><LayoutDashboard size={18} /> Dashboard</NavLink>
             {session.can('billing.read') ? <NavLink to="/billing/invoices"><Receipt size={18} /> Bills</NavLink> : null}
             {session.can('crm.read') ? <NavLink to="/crm/customers"><Users size={18} /> Customers</NavLink> : null}
             {session.can('inventory.read') ? <NavLink to="/inventory/products"><Package size={18} /> Products</NavLink> : null}
-          </nav>
+          </nav>}
         </div>
       </div>
     </div>

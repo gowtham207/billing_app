@@ -41,12 +41,14 @@ def get_db():
         db.close()
 
 
-def require_write(ctx: Context, permission: str | None) -> None:
-    if permission is None:
-        return
+def has_permission(ctx: Context, permission: str) -> bool:
     if ctx.is_platform_admin or "owner" in ctx.role_keys or permission in ctx.permissions:
-        return
-    if permission.endswith(".read") and f"{permission[:-5]}write" in ctx.permissions:
+        return True
+    return permission.endswith(".read") and f"{permission[:-5]}.write" in ctx.permissions
+
+
+def require_write(ctx: Context, permission: str | None) -> None:
+    if permission is None or has_permission(ctx, permission):
         return
     raise HTTPException(status_code=403, detail=f"Missing permission: {permission}")
 
@@ -161,6 +163,12 @@ def require_org(ctx: Context = Depends(get_current_user)) -> Context:
     if ctx.organization_id is None:
         raise HTTPException(status_code=400, detail="Switch to an organization first")
     return ctx
+
+
+def require_org_permission(ctx: Context, organization_id: uuid.UUID, permission: str) -> None:
+    if not ctx.is_platform_admin and ctx.organization_id != organization_id:
+        raise HTTPException(status_code=403, detail="Switch to this organization first")
+    require_write(ctx, permission)
 
 
 def require_admin(

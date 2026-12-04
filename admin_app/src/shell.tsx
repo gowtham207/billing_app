@@ -1,4 +1,4 @@
-import { Building2, ClipboardList, KeyRound, LayoutDashboard, LogOut, Moon, Shield, Sun, Users } from 'lucide-react'
+import { Building2, ClipboardList, History, KeyRound, LayoutDashboard, LogOut, Moon, Shield, ShieldCheck, Sun, Users } from 'lucide-react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useSession } from '@/session'
 
@@ -7,7 +7,9 @@ const links = [
   { to: '/organizations', label: 'Organizations', icon: Building2, end: false },
   { to: '/users', label: 'Workspace users', icon: Users, end: false },
   { to: '/admins', label: 'Administrators', icon: Shield, end: false },
+  { to: '/roles', label: 'Roles', icon: ShieldCheck, end: false },
   { to: '/permissions', label: 'Permissions', icon: KeyRound, end: false },
+  { to: '/user-audit', label: 'User audit log', icon: History, end: false },
   { to: '/payment-audit', label: 'Payment audit log', icon: ClipboardList, end: false },
 ]
 

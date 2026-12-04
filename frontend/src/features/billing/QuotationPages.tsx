@@ -534,7 +534,7 @@ export function QuotationDetailPage() {
   return (
     <div className="space-y-4">
       <PageHeader title={data.quotation_no} subtitle={`${data.quotation_date} · ${status?.label ?? 'Draft'} · ${formatInr(data.grand_total)}`}>
-        {statusKey === 'draft' ? <Link to={`/billing/quotations/${data.id}/edit`}><Button variant="secondary">Edit draft</Button></Link> : null}
+        {statusKey === 'draft' && session.can('billing.write') ? <Link to={`/billing/quotations/${data.id}/edit`}><Button variant="secondary">Edit draft</Button></Link> : null}
         {statusKey === 'draft' ? <Button onClick={() => run('send', 'Quotation sent')}>Send</Button> : null}
         {statusKey === 'sent' ? <Button onClick={() => run('accept', 'Quotation accepted')}>Accept</Button> : null}
         {statusKey === 'sent' ? <Button variant="danger" onClick={() => setRejecting(true)}>Reject</Button> : null}
