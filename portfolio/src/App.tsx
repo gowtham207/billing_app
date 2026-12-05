@@ -16,6 +16,12 @@ const moduleIcons: Record<string, string> = {
   expenses: 'payments', reporting: 'monitoring', administration: 'admin_panel_settings',
 }
 
+const featuredModules = ['billing', 'inventory', 'crm'].flatMap((slug) => {
+  const feature = productPages.find((item) => item.slug === slug)
+  const image = screenshots.find((item) => item.feature === slug)
+  return feature && image ? [{ feature, image }] : []
+})
+
 const modulePreviews: Record<string, { title: string; rows: [string, string][] }> = {
   purchasing: { title: 'Purchase order pipeline', rows: [['Supplier', 'Apex Packaging Co.'], ['Goods receipt', 'GRN-114 · Received'], ['Supplier bill', 'SB-441 · ₹42,800.00']] },
   expenses: { title: 'Expense register', rows: [['Freight and dispatch', '₹6,450.00'], ['Warehouse utilities', '₹4,120.00'], ['Packaging supplies', '₹2,900.00']] },
@@ -44,12 +50,12 @@ function ProductPreview() {
   const image = screenshots[0]
   const phone = screenshots.find((shot) => shot.portrait)
   return (
-    <div className="preview-stage" id="product-tour">
-    <div className="project-preview">
-      <div className="preview-caption"><span className="browser-dots" aria-hidden="true"><i /><i /><i /></span><span>PeakSuite · Billing Dashboard</span></div>
-      {image ? <img src={image.src} alt={image.description} width="1440" height="960" fetchPriority="high" />
-        : <div className="preview-empty"><span>PS</span><p>PeakSuite</p><small>Billing and workspace administration</small></div>}
-    </div>
+    <div className="preview-stage">
+      <div className="project-preview">
+        <div className="preview-caption"><span className="browser-dots" aria-hidden="true"><i /><i /><i /></span><span>PeakSuite · Billing Dashboard</span></div>
+        {image ? <img src={image.src} alt={image.description} width="1440" height="960" fetchPriority="high" />
+          : <div className="preview-empty"><span>PS</span><p>PeakSuite</p><small>Billing and workspace administration</small></div>}
+      </div>
       {image && phone && <div className="phone-preview"><img src={phone.src} alt={phone.description} width="390" height="844" loading="lazy" /></div>}
     </div>
   )
@@ -80,7 +86,7 @@ function ScreenshotGallery() {
         {visibleScreenshots.map((image, index) => (
           <button data-reveal key={image.src} type="button" className="gallery-card" onClick={() => { setSelected(start + index); dialog.current?.showModal() }}>
             <img src={image.src} alt={image.description} width={image.portrait ? 390 : 1440} height={image.portrait ? 844 : 960} loading="lazy" className={image.portrait ? 'portrait' : undefined} />
-            <span>{image.title}</span>
+            <span className="gallery-card-label">{image.title}<span aria-hidden="true">↗</span></span>
           </button>
         ))}
       </div>
@@ -107,9 +113,9 @@ function FeaturePage({ page }: { page: (typeof productPages)[number] }) {
   const next = productPages[currentIndex + 1]
   return (
     <>
-      <section id="top" className="section-wrap detail-hero" aria-labelledby="feature-title">
+      <div className="detail-band"><section id="top" className="section-wrap detail-hero" aria-labelledby="feature-title">
         <div>
-        <a className="detail-back" href="../#features">All features</a>
+        <a className="detail-back" href="../#features"><span aria-hidden="true">←</span> All features</a>
         <p className="eyebrow">{page.title}</p>
         <h1 id="feature-title">{page.headline}</h1>
         <p className="project-intro">{page.description}</p>
@@ -124,7 +130,7 @@ function FeaturePage({ page }: { page: (typeof productPages)[number] }) {
             <dl>{preview.rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
           </div>
         )}
-      </section>
+      </section></div>
       <div className="section-wrap feature-content">
           <section data-reveal aria-labelledby="example-title">
             <h2 id="example-title">Typical workflow</h2>
@@ -198,25 +204,31 @@ export default function App({ pageSlug = '' }: { pageSlug?: string }) {
       <main id="main" ref={main}>{page ? <FeaturePage page={page} /> : <>
         <div className="hero-band"><section id="top" className="hero section-wrap" aria-labelledby="intro-title">
           <div className="hero-copy">
-            <p className="hero-label">Quote to payment · Stock · Multi-branch</p>
-            <h1 id="intro-title">Run your sales, stock, and billing in one place.</h1>
+            <h1 id="intro-title">From first quote to <span>final payment.</span></h1>
             <p className="hero-description">Follow every sale from the first quote to the final payment, see what is in stock across warehouses, and know what still needs attention.</p>
-            <div className="hero-actions"><a className="solid-button" href="#product-tour">See the product tour</a><a className="outline-button" href="#features">Explore features</a></div>
+            <div className="hero-actions"><a className="solid-button" href="#product-tour">See the product tour <span aria-hidden="true">↓</span></a><a className="outline-button" href="#features">Explore features</a></div>
           </div>
           <ProductPreview />
         </section></div>
         <section id="features" className="section-wrap section-rule catalog-layout" aria-labelledby="features-title">
-          <div><p className="eyebrow">Feature directory</p><h2 id="features-title">Seven connected modules for daily operations.</h2><p className="project-intro">Select a module to see what it does and how it fits into your daily work.</p>
-            <div className="directory-summary"><h3>One workspace</h3><dl><div><dt>Sales</dt><dd>Billing and CRM</dd></div><div><dt>Stock</dt><dd>Inventory and purchasing</dd></div><div><dt>Control</dt><dd>Expenses, reports, and roles</dd></div></dl><a href="./billing/">Start with billing and payments</a></div>
+          <div className="section-heading"><div><p className="eyebrow">Feature directory</p><h2 id="features-title">Seven connected modules for daily operations</h2></div>
+            <p className="project-intro">Select a module to see what it does and how it fits into your daily work.</p>
           </div>
-          <div className="feature-directory">{productPages.map((feature) => (
-            <a data-reveal className="feature-link" key={feature.slug} href={`./${feature.slug}/`}>
+          <div className="featured-modules">{featuredModules.map(({ feature, image }) => (
+              <a className="feature-link featured-module" key={feature.slug} href={`./${feature.slug}/`}>
+                <div className="featured-module-image"><img src={image.src} alt="" width="1440" height="960" loading="lazy" /></div>
+                <div className="featured-module-copy"><h3>{feature.title}</h3><span aria-hidden="true">↗</span><p>{feature.description}</p></div>
+              </a>
+          ))}</div>
+          <div className="feature-directory">{productPages.filter((feature) => !featuredModules.some((item) => item.feature === feature)).map((feature) => (
+            <a className="feature-link" key={feature.slug} href={`./${feature.slug}/`}>
               <span className="module-icon material-symbols-outlined" aria-hidden="true">{moduleIcons[feature.slug]}</span>
-              <div><h3>{feature.title}</h3><p>{feature.description}</p></div><span className="module-link-label">Learn more</span>
+              <div><h3>{feature.title}</h3><p>{feature.description}</p></div>
+              <span className="module-link-label" aria-hidden="true">↗</span>
             </a>
           ))}</div>
         </section>
-        <div className="workflow-band"><section className="section-wrap workflow-showcase" aria-labelledby="workflow-title">
+        <div className="workflow-band"><section id="product-tour" className="section-wrap workflow-showcase" aria-labelledby="workflow-title">
           <div data-reveal><p className="eyebrow">Connected workflow</p><h2 id="workflow-title">From quotation to payment</h2>
           <ol className="workflow">
             {workflow.map((step, index) => <li key={step.title}>

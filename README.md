@@ -12,6 +12,8 @@ PeakSuite is a multi-organization billing and operations app. Each organization 
 
 API docs are at http://127.0.0.1:8000/docs. A database check is at http://127.0.0.1:8000/api/v1/health.
 
+The product website in `portfolio/` generates its public sitemap and robots file during the production build. The signed-in workspace and admin frontends serve `robots.txt` and use `noindex` on their HTML shells. The public sitemap includes only the product website.
+
 The workspace covers CRM (customers, leads, opportunities, activities), inventory, billing (quotations, sales orders, invoices, payments, credit notes), purchasing, expenses, and reports. Owners manage users and roles. A role grants modules such as CRM only, or CRM plus billing and inventory. The admin console manages organizations and can hide a module for everyone in that organization, including the owner.
 
 ## Requirements

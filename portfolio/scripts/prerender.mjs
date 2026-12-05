@@ -6,7 +6,7 @@ import App from '../.prerender/App.js'
 const dist = new URL('../dist/', import.meta.url)
 const template = await readFile(new URL('index.html', dist), 'utf8')
 const pages = JSON.parse(await readFile(new URL('../src/product-pages.json', import.meta.url), 'utf8'))
-const [featured] = JSON.parse(await readFile(new URL('../src/screenshots.json', import.meta.url), 'utf8'))
+const screenshots = JSON.parse(await readFile(new URL('../src/screenshots.json', import.meta.url), 'utf8'))
 const routes = [{ slug: '' }, ...pages]
 
 function escapeMarkup(value) {
@@ -37,17 +37,33 @@ for (const route of routes) {
       .replace(/((?:src|href)=")\.\/(?=assets\/|peaksuite\.svg)/g, '$1../')
   }
   if (siteUrl) {
-    const canonical = escapeMarkup(new URL(folder, siteUrl).href)
+    const pageUrl = new URL(folder, siteUrl).href
+    const canonical = escapeMarkup(pageUrl)
+    const featured = screenshots.find((image) => image.feature === route.slug) ?? screenshots[0]
     const metadata = [
       `<link rel="canonical" href="${canonical}" />`,
       `<meta property="og:url" content="${canonical}" />`,
     ]
     if (featured) {
+      const imageUrl = escapeMarkup(new URL('screenshots/' + encodeURIComponent(featured.file), siteUrl).href)
       metadata.push(
-        `<meta property="og:image" content="${escapeMarkup(new URL('screenshots/' + encodeURIComponent(featured.file), siteUrl).href)}" />`,
+        `<meta property="og:image" content="${imageUrl}" />`,
         `<meta property="og:image:alt" content="${escapeMarkup(featured.description)}" />`,
+        `<meta name="twitter:image" content="${imageUrl}" />`,
+        `<meta name="twitter:image:alt" content="${escapeMarkup(featured.description)}" />`,
       )
       html = html.replace('name="twitter:card" content="summary"', 'name="twitter:card" content="summary_large_image"')
+    }
+    if (route.slug) {
+      const breadcrumb = {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'PeakSuite', item: siteUrl.href },
+          { '@type': 'ListItem', position: 2, name: route.title, item: pageUrl },
+        ],
+      }
+      metadata.push(`<script type="application/ld+json">${JSON.stringify(breadcrumb).replaceAll('<', '\\u003c')}</script>`)
     }
     html = html.replace('</head>', `  ${metadata.join('\n    ')}\n  </head>`)
   }
@@ -57,7 +73,16 @@ for (const route of routes) {
 }
 
 if (siteUrl) {
-  const entries = routes.map(({ slug }) => `<url><loc>${escapeMarkup(new URL(slug ? slug + '/' : '', siteUrl).href)}</loc></url>`)
-  await writeFile(new URL('sitemap.xml', dist), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join('\n')}\n</urlset>\n`)
+  const entries = routes.map(({ slug }) => {
+    const loc = escapeMarkup(new URL(slug ? slug + '/' : '', siteUrl).href)
+    const images = screenshots
+      .filter((image) => !slug || image.feature === slug)
+      .map(({ file }) => `<image:image><image:loc>${escapeMarkup(new URL('screenshots/' + encodeURIComponent(file), siteUrl).href)}</image:loc></image:image>`)
+    return `  <url>\n    <loc>${loc}</loc>${images.map((image) => '\n    ' + image).join('')}\n  </url>`
+  })
+  await writeFile(new URL('sitemap.xml', dist), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${entries.join('\n')}\n</urlset>\n`)
+  const robots = new URL('robots.txt', dist)
+  const directives = await readFile(robots, 'utf8')
+  await writeFile(robots, `${directives.trimEnd()}\n\nSitemap: ${new URL('sitemap.xml', siteUrl).href}\n`)
 }
 await rm(new URL('../.prerender/App.js', import.meta.url), { force: true })
