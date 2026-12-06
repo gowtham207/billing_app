@@ -7,7 +7,17 @@ const dist = new URL('../dist/', import.meta.url)
 const template = await readFile(new URL('index.html', dist), 'utf8')
 const pages = JSON.parse(await readFile(new URL('../src/product-pages.json', import.meta.url), 'utf8'))
 const screenshots = JSON.parse(await readFile(new URL('../src/screenshots.json', import.meta.url), 'utf8'))
-const routes = [{ slug: '' }, ...pages]
+const productTour = {
+  slug: 'peaksuite',
+  title: 'Billing, Inventory & Business Operations',
+  description: 'Explore PeakSuite’s connected billing, customer management, inventory, and purchasing workflows.',
+}
+const showcase = {
+  slug: 'showcase',
+  title: 'Desktop, Tablet & Mobile Browser Showcase',
+  description: 'Explore the same PeakSuite web application across laptop, tablet, and phone browser previews with actual product screenshots.',
+}
+const routes = [{ slug: '' }, productTour, showcase, ...pages]
 
 function escapeMarkup(value) {
   return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -34,10 +44,10 @@ for (const route of routes) {
       .replace(/<title>.*?<\/title>/, () => `<title>${title}</title>`)
       .replace(/(<meta (?:property="og:title") content=")[^"]*/, (_tag, prefix) => prefix + title)
       .replace(/(<meta (?:name="description"|property="og:description") content=")[^"]*/g, (_tag, prefix) => prefix + description)
-      .replace(/((?:src|href)=")\.\/(?=assets\/|peaksuite\.svg)/g, '$1../')
+      .replace(/((?:src|href)=")\.\/(?=assets\/|favicon\.svg)/g, '$1../')
   }
   if (siteUrl) {
-    const pageUrl = new URL(folder, siteUrl).href
+    const pageUrl = new URL(route.slug === productTour.slug ? './' : folder, siteUrl).href
     const canonical = escapeMarkup(pageUrl)
     const featured = screenshots.find((image) => image.feature === route.slug) ?? screenshots[0]
     const metadata = [
@@ -54,7 +64,7 @@ for (const route of routes) {
       )
       html = html.replace('name="twitter:card" content="summary"', 'name="twitter:card" content="summary_large_image"')
     }
-    if (route.slug) {
+    if (route.slug && route.slug !== productTour.slug) {
       const breadcrumb = {
         '@context': 'https://schema.org',
         '@type': 'BreadcrumbList',
@@ -73,10 +83,10 @@ for (const route of routes) {
 }
 
 if (siteUrl) {
-  const entries = routes.map(({ slug }) => {
+  const entries = routes.filter(({ slug }) => slug !== productTour.slug).map(({ slug }) => {
     const loc = escapeMarkup(new URL(slug ? slug + '/' : '', siteUrl).href)
     const images = screenshots
-      .filter((image) => !slug || image.feature === slug)
+      .filter((image) => !slug || slug === showcase.slug || image.feature === slug)
       .map(({ file }) => `<image:image><image:loc>${escapeMarkup(new URL('screenshots/' + encodeURIComponent(file), siteUrl).href)}</image:loc></image:image>`)
     return `  <url>\n    <loc>${loc}</loc>${images.map((image) => '\n    ' + image).join('')}\n  </url>`
   })

@@ -92,16 +92,8 @@
   .detail-back { @apply mb-6 inline-flex items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-sm font-semibold text-accent hover:border-accent; }
   .detail-hero h1 { @apply text-balance text-[clamp(2.25rem,4.3vw,3.75rem)] leading-[1.06] font-bold tracking-[-.045em]; }
   .detail-hero .project-intro { @apply text-lg leading-7; }
-  .detail-preview, .module-preview { @apply overflow-hidden rounded-2xl border border-line bg-panel shadow-lg shadow-[#131b2e]/10; }
+  .detail-preview { @apply overflow-hidden rounded-2xl border border-line bg-panel shadow-lg shadow-[#131b2e]/10; }
   .detail-preview img { @apply block h-auto w-full; }
-  .module-preview { @apply p-5 sm:p-8; }
-  .module-preview-heading { @apply flex items-center justify-between gap-2 border-b border-line pb-3; }
-  .module-preview .module-preview-heading h2 { @apply font-sans text-base font-semibold; }
-  .module-preview-heading span { @apply font-mono text-xs text-green; }
-  .module-preview dl { @apply mt-3 space-y-2; }
-  .module-preview dl div { @apply flex flex-wrap justify-between gap-x-4 gap-y-1 rounded-lg border border-line bg-surface-low px-3 py-2.5 text-sm; }
-  .module-preview dt { @apply text-muted; }
-  .module-preview dd { @apply font-semibold; }
   .feature-content { @apply space-y-12 py-12 md:space-y-16 md:py-16; }
   .detail-features { @apply md:grid-cols-2; }
   .detail-workflow { @apply mt-5 grid gap-4 md:grid-cols-3; }
@@ -128,7 +120,7 @@
   .gallery-pagination button { @apply font-sans; }
   .about { @apply grid items-start gap-6 md:grid-cols-2; }
   .audience-band, .footer-band { @apply border-t border-line bg-surface-low; }
-  .audience-grid .material-symbols-outlined { @apply mb-2 block text-accent; }
+  .audience-grid .audience-icon { @apply mb-2 block text-accent; }
   .workflow-band { @apply bg-[#201b43] py-16 text-white md:py-20; }
   .workflow-band .eyebrow { @apply text-mint; }
   .workflow-showcase { @apply grid items-center gap-8 lg:grid-cols-[5fr_7fr]; }
@@ -189,8 +181,6 @@
   .preview-stage { animation-delay: .12s; }
   .feature-link, .gallery-card { transition: transform .25s ease, border-color .25s ease, box-shadow .25s ease; }
   .feature-link:hover, .gallery-card:hover { transform: translateY(-4px); box-shadow: 0 14px 26px #202d6720; }
-  .reveal-on-scroll { transition: transform .64s cubic-bezier(.2,.75,.25,1), opacity .56s ease, border-color .25s ease, box-shadow .25s ease; }
-  .reveal-on-scroll:not(.reveal-visible):not(:focus-within) { opacity: 0; transform: translateY(1.35rem); }
 
   @supports (animation-timeline: scroll()) {
     .scroll-progress {

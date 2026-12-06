@@ -6,10 +6,16 @@
     "description": "PeakSuite billing dashboard with billed, collected, outstanding, and overdue totals, a daily billing chart, and recent bills."
   },
   {
-    "file": "mobile-bills.png",
-    "title": "Bills on mobile",
-    "description": "PeakSuite mobile bill cards with customer details, payment balances, and a WhatsApp sharing button.",
-    "portrait": true
+    "file": "billing-quotations.webp",
+    "title": "Quotations",
+    "feature": "billing",
+    "description": "Compare customer quotes, GST totals, validity dates, and acceptance status before creating a sales order."
+  },
+  {
+    "file": "billing-payments.webp",
+    "title": "Payment receipts",
+    "feature": "billing",
+    "description": "See which invoice each receipt was applied to, how much was paid, and the payment reference."
   },
   {
     "file": "customer-directory.webp",
@@ -28,5 +34,36 @@
     "title": "Sales reports",
     "feature": "reporting",
     "description": "PeakSuite sales report showing recent invoices, paid amounts, and export options."
+  },
+  {
+    "file": "purchase-orders.webp",
+    "title": "Purchase orders",
+    "feature": "purchasing",
+    "description": "Review purchase order amounts and see which orders are still in draft, approved, or received."
+  },
+  {
+    "file": "expense-register.webp",
+    "title": "Expense register",
+    "feature": "expenses",
+    "description": "Track expenses by category and monitor amounts awaiting approval or already paid."
+  },
+  {
+    "file": "role-permissions.webp",
+    "title": "Role permissions",
+    "feature": "administration",
+    "description": "Select a team role and choose which modules its members can open."
+  },
+  {
+    "file": "tablet-billing.webp",
+    "title": "Billing dashboard on a tablet",
+    "description": "Actual PeakSuite billing dashboard at a 900 × 720 tablet browser viewport, showing demo billing totals and a responsive trend chart.",
+    "width": 900,
+    "height": 720
+  },
+  {
+    "file": "mobile-bills.png",
+    "title": "Bills on mobile",
+    "description": "PeakSuite mobile bill cards with customer details, payment balances, and a WhatsApp sharing button.",
+    "portrait": true
   }
 ]
