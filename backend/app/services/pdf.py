@@ -2,6 +2,9 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from fpdf import FPDF
+from fpdf.fonts import FontFace
+
+from app.core.billing_logo import decode_billing_logo
 
 NAVY = (16, 42, 67)
 INK = (15, 23, 42)
@@ -141,11 +144,314 @@ def _party(party: dict | None, fallback: str) -> list[str]:
     return [_text(line) for line in lines if line and str(line).strip()]
 
 
-def build_invoice_pdf(invoice, customer, items) -> bytes:
-    snapshot = invoice.billing_snapshot or {}
-    seller = snapshot.get("from") or {}
+def _invoice_recipients(snapshot: dict) -> tuple[dict, dict | None]:
+    fields = ("name", "line1", "line2", "city", "district", "state", "postal_code", "gstin", "phone", "email")
     buyer = snapshot.get("bill_to") or {}
-    ship = snapshot.get("to") or buyer
+    ship = snapshot.get("to") or {}
+
+    def normalized(party: dict, key: str) -> str:
+        return " ".join(str(party.get(key) or "").split()).casefold()
+
+    if not any(normalized(buyer, key) for key in fields):
+        return ship, None
+    if not any(normalized(ship, key) for key in fields):
+        return buyer, None
+    different = any(normalized(buyer, key) != normalized(ship, key) for key in fields)
+    different_country = (normalized(buyer, "country") or "in") != (normalized(ship, "country") or "in")
+    return buyer, ship if different or different_country else None
+
+
+STITCH_LAYOUTS = {
+    "classic_executive": ((24, 52, 76), (242, 246, 248), 9, 5),
+    "modern_minimalist": ((23, 35, 39), (255, 255, 255), 9, 6),
+    "teal_banner": ((17, 92, 100), (235, 244, 245), 9, 5),
+    "teal_banner_bulk": ((17, 92, 100), (235, 244, 245), 7, 3.3),
+    "compact_ledger": ((45, 56, 59), (236, 240, 240), 8, 3.8),
+    "two_column_sidebar": ((32, 55, 67), (235, 243, 244), 8, 4.6),
+    "warm_editorial": ((104, 80, 56), (245, 238, 228), 9, 5),
+}
+
+
+def _build_stitch_invoice_pdf(invoice, customer, items, snapshot, *, logo, layout, subtitle) -> bytes:
+    accent, wash, font_size, row_height = STITCH_LAYOUTS[layout]
+    sidebar = layout == "two_column_sidebar"
+    bulk = layout == "teal_banner_bulk"
+    banner = bulk or layout == "teal_banner"
+    seller = snapshot.get("from") or {}
+    buyer, ship = _invoice_recipients(snapshot)
+    company = _text(seller.get("name") or snapshot.get("merchant_name") or "Business").upper()
+    margin = 8 if bulk else 11
+    pdf = FPDF(format="A4")
+    pdf.set_margins(66 if sidebar else margin, margin, margin)
+    pdf.set_auto_page_break(True, margin=margin)
+    pdf.add_page()
+    pdf.set_draw_color(204, 217, 219)
+    pdf.set_fill_color(*accent)
+    if sidebar:
+        pdf.rect(0, 0, 60, pdf.h, "F")
+    elif banner:
+        pdf.rect(0, 0, pdf.w, 35, "F")
+    elif layout == "warm_editorial":
+        pdf.rect(margin, margin, pdf.epw, 1, "F")
+    family = "Times" if layout == "warm_editorial" else "Helvetica"
+    brand_x = margin
+    brand_y = margin + (3 if layout == "warm_editorial" else 0)
+    logo_image = decode_billing_logo(logo)
+    if logo_image is not None:
+        pdf.image(logo_image, x=brand_x, y=brand_y, w=17, h=10, keep_aspect_ratio=True)
+        if sidebar:
+            brand_y += 13
+        else:
+            brand_x += 20
+    pdf.set_xy(brand_x, brand_y)
+    pdf.set_text_color(*(255, 255, 255) if banner or sidebar else INK)
+    pdf.set_font(family, "B", 12 if bulk or sidebar else 16)
+    seller_lines = _party(seller, company)
+    pdf.multi_cell(45 if sidebar else 100, 5, company, align="L", new_x="LEFT", new_y="NEXT")
+    if subtitle:
+        pdf.set_font(family, "", font_size)
+        pdf.multi_cell(45 if sidebar else 100, 4, _text(subtitle), align="L", new_x="LMARGIN", new_y="NEXT")
+    header_bottom = pdf.get_y()
+    terms = _text(snapshot.get("payment_terms"))
+    if terms.isdecimal():
+        terms += " days"
+    metadata = [f"Invoice #: {_text(invoice.invoice_no)}", f"Date: {_text(_when(invoice.invoice_date))}"]
+    if invoice.due_date:
+        metadata.append(f"Due: {_text(_when(invoice.due_date))}")
+    if snapshot.get("reference_no"):
+        metadata.append(f"PO #: {_text(snapshot['reference_no'])}")
+    if terms:
+        metadata.append(f"Terms: {terms}")
+    pdf.set_font("Helvetica", "", font_size)
+    if sidebar:
+        pdf.set_xy(margin, header_bottom + 7)
+        pdf.multi_cell(45, 4, "\n".join(seller_lines[1:]), new_x="LEFT", new_y="NEXT")
+        pdf.ln(5)
+        pdf.set_x(margin)
+    else:
+        pdf.set_xy(125, brand_y)
+    pdf.set_font(family, "B", 13 if bulk else 17)
+    pdf.cell(45 if sidebar else 74, 6, "TAX INVOICE", align="L" if sidebar else "R", new_x="LEFT", new_y="NEXT")
+    pdf.set_font("Helvetica", "", font_size)
+    pdf.multi_cell(45 if sidebar else 74, 3.5, "\n".join(metadata), align="L" if sidebar else "R", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_y(margin if sidebar else max(header_bottom, pdf.get_y(), 35 if banner else 0) + 5)
+    pdf.set_text_color(*INK)
+    pdf.set_fill_color(255, 255, 255)
+    fill = FontFace(fill_color=wash)
+    supply = _text(f"Place of supply: {snapshot.get('place_of_supply') or buyer.get('state') or '-'}")
+    buyer_lines = _party(buyer, customer.display_name if customer else "Buyer")
+    party_details = [("BILL TO", buyer_lines), ("SHIP TO", _party(ship, buyer.get("name") or "Ship to") + [supply])] if ship else [("TO", buyer_lines + [supply])]
+    if not sidebar:
+        party_details.insert(0, ("FROM", seller_lines))
+    with pdf.table(align="LEFT", first_row_as_headings=False, text_align="LEFT", line_height=3.8, padding=1,
+                   borders_layout="NONE") as table:
+        parties = table.row()
+        for label, details in party_details:
+            parties.cell("\n".join([label, *details]), style=fill, v_align="TOP")
+    pdf.ln(4)
+
+    show_discount = snapshot.get("show_discount") is not False
+    headers = ["#", "Description", "HSN/SAC", "Qty", "Rate", "Taxable"]
+    widths = [6, 42, 12, 8, 14, 18]
+    if bulk:
+        headers = ["#", "Description", "HSN", "Unit", "Qty", "Rate", "Taxable", "Tax", "CGST", "SGST", "IGST"]
+        widths = [4, 23, 9, 6, 6, 9, 11, 8, 8, 8, 8]
+    elif sidebar:
+        headers, widths = ["#", "Item", "Qty", "Rate", "Taxable"], [7, 41, 10, 19, 23]
+    elif show_discount:
+        headers.insert(-1, "Discount")
+        widths = [6, 34, 11, 8, 13, 12, 16]
+    heading = FontFace(emphasis="BOLD", color=(255, 255, 255), fill_color=accent) if layout == "classic_executive" else FontFace(emphasis="BOLD", fill_color=wash)
+    lines = snapshot.get("lines") or [
+        {"description": item.description, "quantity": item.quantity, "unit_price": item.unit_price,
+         "discount": item.discount_amount, "taxable": item.line_total - item.tax_amount, "igst": item.tax_amount}
+        for item in items
+    ]
+    taxes: dict[str, Decimal] = {}
+    with pdf.table(align="LEFT", col_widths=widths, headings_style=heading,
+                   text_align=("RIGHT", "LEFT", *("RIGHT" for _ in headers[2:])),
+                   borders_layout="ALL" if layout == "compact_ledger" else "HORIZONTAL_LINES",
+                   line_height=row_height, padding=0.5 if bulk else 0.9) as table:
+        table.row(headers)
+        for index, line in enumerate(lines, 1):
+            rate = Decimal(_rate(line.get("gst_rate")))
+            parts = [Decimal(str(line.get(key) or 0)) for key in ("cgst", "sgst", "igst")]
+            for name, percent, amount in zip(("CGST", "SGST", "IGST"), (rate / 2, rate / 2, rate), parts):
+                if amount:
+                    label = f"{name} @ {_rate(percent)}%" if rate else "GST"
+                    taxes[label] = taxes.get(label, Decimal(0)) + amount
+            prefix = [str(index), _text(line.get("description") or "Item")]
+            amounts = [_rate(line.get("quantity")), _money(line.get("unit_price"))]
+            taxable = _money(line.get("taxable"))
+            if bulk:
+                cells = [*prefix, _text(line.get("hsn")), _text(line.get("unit")), *amounts, taxable, _money(sum(parts)), *map(_money, parts)]
+            elif sidebar:
+                cells = [*prefix, *amounts, taxable]
+            else:
+                discount = [_money(line.get("discount"))] if show_discount else []
+                cells = [*prefix, _text(line.get("hsn")), *amounts, *discount, taxable]
+            table.row(cells)
+
+    taxable = invoice.grand_total - invoice.shipping_amount - invoice.tax_total
+    totals = [("Taxable value", taxable), *taxes.items(), ("Total GST", invoice.tax_total)]
+    if invoice.shipping_amount:
+        totals.append(("Additional charges", invoice.shipping_amount))
+    totals.append(("Grand total", invoice.grand_total))
+    if pdf.will_page_break((len(totals) + 4) * 6):
+        pdf.add_page()
+    pdf.ln(4)
+    with pdf.table(align="LEFT", col_widths=(52, 27, 21), first_row_as_headings=False, text_align=("LEFT", "LEFT", "RIGHT"),
+                   borders_layout="HORIZONTAL_LINES", line_height=4, padding=1) as table:
+        for index, (label, amount) in enumerate(totals):
+            row = table.row()
+            if index == 0:
+                row.cell("AMOUNT IN WORDS\n" + _words(invoice.grand_total), rowspan=len(totals), v_align="TOP")
+            style = heading if label == "Grand total" else None
+            row.cell(label, style=style)
+            row.cell(f"Rs. {_money(amount)}", style=style)
+    if invoice.notes:
+        pdf.ln(3)
+        pdf.multi_cell(0, 4, _text(invoice.notes), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(5)
+    pdf.cell(pdf.epw / 2, 5, "Signature of buyer")
+    pdf.multi_cell(pdf.epw / 2, 5, f"For {company}", align="R")
+    return bytes(pdf.output())
+
+
+def _build_tabular_invoice_pdf(invoice, customer, items, snapshot, *, logo, subtitle, layout) -> bytes:
+    seller = snapshot.get("from") or {}
+    buyer, ship = _invoice_recipients(snapshot)
+    business = _text(seller.get("name") or snapshot.get("merchant_name") or "Business").upper()
+    letterhead = layout == "letterhead"
+    compact = layout == "compact"
+    margin = 8 if compact else 11
+    row_height = 3.5 if compact else 4.5
+    pdf = FPDF(format="A4", unit="mm")
+    pdf.set_margins(margin, margin + 1, margin)
+    pdf.set_auto_page_break(True, margin=margin)
+    pdf.add_page()
+    pdf.set_draw_color(126, 126, 126)
+    panel_color = (234, 245, 243) if letterhead else (218, 218, 218)
+    accent = (12, 93, 97) if letterhead else (95, 95, 95)
+    heading = FontFace(emphasis="BOLD", fill_color=panel_color)
+    table_heading = FontFace(emphasis="BOLD", color=(255, 255, 255), fill_color=accent) if letterhead else heading
+
+    if letterhead:
+        pdf.set_fill_color(*accent)
+        pdf.rect(margin, pdf.get_y(), pdf.epw, 2, "F")
+        pdf.ln(6)
+
+    logo_image = decode_billing_logo(logo)
+    if logo_image is not None:
+        pdf.image(logo_image, x=51 if layout == "engineering" else margin, y=pdf.get_y(), w=25, h=10 if compact else 13, keep_aspect_ratio=True)
+        pdf.ln(12 if compact else 15)
+    top = pdf.get_y()
+    seller_alignment = "C" if layout == "engineering" else "L"
+    pdf.set_font("Helvetica", "B", 12 if compact else 14)
+    pdf.multi_cell(106, 6, business, align=seller_alignment, new_x="LMARGIN", new_y="NEXT")
+    if subtitle:
+        pdf.set_font("Helvetica", "", 10)
+        pdf.multi_cell(106, 5, _text(subtitle), align=seller_alignment, new_x="LMARGIN", new_y="NEXT")
+    details_top = max(pdf.get_y(), top + (11 if letterhead else 8)) + (2 if compact else 5)
+    pdf.set_xy(118, top)
+    pdf.set_font("Helvetica", "B", 14 if compact else 21)
+    pdf.set_text_color(*accent)
+    pdf.cell(81, 8, "TAX INVOICE", align="C" if layout == "engineering" else "R")
+    if letterhead:
+        pdf.set_xy(118, top + 8)
+        pdf.set_font("Helvetica", "", 9)
+        pdf.cell(81, 4, _text(f"{invoice.invoice_no} | {_when(invoice.invoice_date)}"), align="R")
+    pdf.set_text_color(24, 24, 24)
+
+    pdf.set_xy(margin, details_top)
+    pdf.set_font("Helvetica", "", 8 if compact else 9)
+    pdf.multi_cell(106, 4.2, "\n".join(["FROM", *_party(seller, business)[1:]]), new_x="LMARGIN", new_y="NEXT")
+    seller_bottom = pdf.get_y()
+    terms = _text(snapshot.get("payment_terms"))
+    if terms.isdecimal():
+        terms += " days"
+    pdf.set_xy(118, details_top)
+    pdf.set_fill_color(255, 255, 255)
+    with pdf.table(width=81, align="RIGHT", text_align="CENTER", first_row_as_headings=False, line_height=4, padding=0.8) as table:
+        metadata = [(("PO #", "TERMS"), (_text(snapshot.get("reference_no")) or "-", terms or "-"))]
+        if not letterhead:
+            metadata.insert(0, (("INVOICE #", "DATE"), (_text(invoice.invoice_no), _text(_when(invoice.invoice_date)))))
+        for labels, values in metadata:
+            row = table.row()
+            for label in labels:
+                row.cell(label, style=heading)
+            table.row(values)
+    pdf.set_y(max(seller_bottom, pdf.get_y()) + 5)
+    pdf.set_fill_color(*panel_color)
+    pdf.set_font("Helvetica", "B", 9)
+    pdf.cell(pdf.epw, 6, "BILL TO" if ship else "TO", border=1, fill=True, new_x="LMARGIN", new_y="NEXT")
+    buyer_lines = _party(buyer, customer.display_name if customer else "Buyer")
+    pdf.multi_cell(0, 4, buyer_lines[0], new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 9)
+    pdf.multi_cell(0, 4, "\n".join(buyer_lines[1:]), new_x="LMARGIN", new_y="NEXT")
+    if ship:
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.cell(pdf.epw, 6, "SHIP TO", border=1, fill=True, new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("Helvetica", "", 9)
+        pdf.multi_cell(0, 4, "\n".join(_party(ship, buyer_lines[0])), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+    pdf.set_fill_color(255, 255, 255)
+
+    taxes: dict[str, Decimal] = {}
+    saved_lines = snapshot.get("lines") or []
+    rows = saved_lines or [
+        {"description": item.description, "quantity": item.quantity, "unit_price": item.unit_price,
+         "taxable": item.line_total - item.tax_amount, "igst": item.tax_amount}
+        for item in items
+    ]
+    with pdf.table(col_widths=(57, 8, 15, 20), text_align=("LEFT", "RIGHT", "RIGHT", "RIGHT"),
+                   headings_style=table_heading, line_height=row_height, padding=0.6 if compact else 1) as table:
+        table.row(("DESCRIPTION", "QTY", "UNIT PRICE", "AMOUNT"))
+        for item in rows:
+            description = _text(item.get("description") or "Item")
+            if item.get("hsn") and item["hsn"] != "—":
+                description += "\nHSN/SAC " + _text(item["hsn"])
+            rate = Decimal(_rate(item.get("gst_rate")))
+            for name, percent in (("CGST", rate / 2), ("SGST", rate / 2), ("IGST", rate)):
+                amount = Decimal(str(item.get(name.lower()) or 0))
+                if amount:
+                    label = f"{name} @ {_rate(percent)}%" if rate else "GST"
+                    taxes[label] = taxes.get(label, Decimal("0")) + amount
+            table.row((description, _rate(item.get("quantity")), _money(item.get("unit_price")), _money(item.get("taxable"))))
+        if layout == "engineering" and len(rows) < 8:
+            table.row(("", "", "", ""), min_height=max(25, 82 - 6 * len(rows)))
+
+    totals = [("Total amount before tax", invoice.grand_total - invoice.shipping_amount - invoice.tax_total), *taxes.items(), ("Total tax", invoice.tax_total)]
+    if invoice.shipping_amount:
+        totals.append(("Additional charges", invoice.shipping_amount))
+    totals.append(("TOTAL", invoice.grand_total))
+    if pdf.will_page_break((len(totals) + 1) * 7 + 17):
+        pdf.add_page()
+    with pdf.table(col_widths=(57, 23, 20), text_align=("LEFT", "LEFT", "RIGHT"),
+                   first_row_as_headings=False, line_height=row_height, padding=0.6 if compact else 1) as table:
+        for index, (label, amount) in enumerate(totals):
+            row = table.row()
+            if index == 0:
+                row.cell(_words(invoice.grand_total), rowspan=len(totals))
+            style = heading if label == "TOTAL" else None
+            row.cell(label, style=style)
+            row.cell(f"Rs. {_money(amount)}", style=style)
+        signatures = table.row()
+        signature_padding = (2, 2, 6 if compact else 12, 2)
+        signatures.cell("Signature of buyer", align="CENTER", padding=signature_padding)
+        signatures.cell(f"For {business}", colspan=2, align="CENTER", padding=signature_padding)
+    return bytes(pdf.output())
+
+
+def build_invoice_pdf(invoice, customer, items, *, logo=None, template=None) -> bytes:
+    snapshot = invoice.billing_snapshot or {}
+    layout = template.get("layout") if isinstance(template, dict) else None
+    if isinstance(layout, str) and layout in STITCH_LAYOUTS:
+        return _build_stitch_invoice_pdf(invoice, customer, items, snapshot, logo=logo, subtitle=template.get("subtitle"), layout=layout)
+    if layout in ("engineering", "letterhead", "compact"):
+        return _build_tabular_invoice_pdf(invoice, customer, items, snapshot, logo=logo, subtitle=template.get("subtitle"), layout=layout)
+    seller = snapshot.get("from") or {}
+    buyer, ship = _invoice_recipients(snapshot)
     show_discount = snapshot.get("show_discount") is not False
     saved_lines = snapshot.get("lines") or []
     business = _text(seller.get("name") or snapshot.get("merchant_name") or "Business").upper()
@@ -154,10 +460,15 @@ def build_invoice_pdf(invoice, customer, items) -> bytes:
     pdf.add_page()
     pdf.set_fill_color(*NAVY)
     pdf.rect(0, 0, 210, 28, "F")
+    logo_image = decode_billing_logo(logo)
+    seller_x = 12
+    if logo_image is not None:
+        pdf.image(logo_image, x=12, y=5, w=18, h=18, keep_aspect_ratio=True)
+        seller_x = 33
     pdf.set_text_color(255, 255, 255)
     pdf.set_font("Helvetica", "B", 16)
-    pdf.set_xy(12, 6)
-    pdf.cell(110, 8, business, align="L")
+    pdf.set_xy(seller_x, 6)
+    pdf.cell(120 - seller_x, 8, business, align="L")
     pdf.set_font("Helvetica", "B", 13)
     pdf.set_xy(120, 6)
     pdf.cell(78, 8, "TAX INVOICE", align="R")
@@ -173,21 +484,26 @@ def build_invoice_pdf(invoice, customer, items) -> bytes:
         header.append(contact)
     if seller.get("email"):
         header.append(f"Email: {seller['email']}")
-    pdf.set_xy(12, 14)
-    pdf.multi_cell(110, 3.4, _text("\n".join(header[:3])))
+    pdf.set_xy(seller_x, 14)
+    pdf.multi_cell(120 - seller_x, 3.4, _text("\n".join(header[:3])))
     pdf.set_xy(120, 15)
     pdf.multi_cell(78, 4, _text(f"Invoice No: {invoice.invoice_no}\nInvoice Date: {_when(invoice.invoice_date)}\nDue Date: {_when(invoice.due_date)}"), align="R")
 
     y = 32
-    blocks = [
-        ("FROM / SELLER", _party(seller, business)),
-        ("BUYER / BILL TO", _party(buyer, customer.display_name if customer else "Buyer")),
-        ("DELIVERY / SHIP TO", _party(ship, buyer.get("name") or "Ship to") + [
-            _text(f"Place of Supply: {snapshot.get('place_of_supply') or buyer.get('state') or '—'}"),
-            _text(f"Supply Type: {'Inter-state' if snapshot.get('treatment') == 'inter' else 'Exempt' if snapshot.get('treatment') == 'exempt' else 'Intra-state'}"),
-        ]),
+    supply = [
+        _text(f"Place of Supply: {snapshot.get('place_of_supply') or buyer.get('state') or '—'}"),
+        _text(f"Supply Type: {'Inter-state' if snapshot.get('treatment') == 'inter' else 'Exempt' if snapshot.get('treatment') == 'exempt' else 'Intra-state'}"),
     ]
-    box_w = 62
+    blocks = [("FROM / SELLER" if ship else "FROM", _party(seller, business))]
+    buyer_lines = _party(buyer, customer.display_name if customer else "Buyer")
+    if ship:
+        blocks.extend([
+            ("BUYER / BILL TO", buyer_lines),
+            ("DELIVERY / SHIP TO", _party(ship, buyer.get("name") or "Ship to") + supply),
+        ])
+    else:
+        blocks.append(("TO", buyer_lines + supply))
+    box_w = 186 / len(blocks)
     pdf.set_draw_color(*LINE)
     pdf.set_fill_color(*CANVAS)
     pdf.rect(12, y, 186, 34, "FD")

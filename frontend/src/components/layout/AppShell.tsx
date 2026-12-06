@@ -33,6 +33,7 @@ import {
   Wallet,
   Warehouse,
   X,
+  Zap,
   type LucideIcon,
 } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
@@ -87,6 +88,7 @@ const sections: { label: string; items: NavGroup[] }[] = [
           { label: 'Quotations', to: '/billing/quotations', icon: FileText },
           { label: 'Sales Orders', to: '/billing/orders', icon: ClipboardList },
           { label: 'Bills', to: '/billing/invoices', icon: Receipt },
+          { label: 'Quick billing', to: '/billing/invoices/quick', icon: Zap, access: 'invoices.quick' },
           { label: 'Payments', to: '/billing/payments', icon: CreditCard },
           { label: 'Credit Notes', to: '/billing/credit-notes', icon: FileMinus },
           { label: 'Billing Settings', to: '/billing/settings', icon: Settings, access: 'settings.write' },

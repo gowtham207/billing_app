@@ -1,0 +1,105 @@
+.engineering-invoice {
+  box-sizing: border-box;
+  background: #fff;
+  color: #181818;
+  font: 13px/1.35 Arial, Helvetica, sans-serif;
+  padding: clamp(12px, 4%, 34px);
+  width: 100%;
+}
+
+.engineering-invoice p,
+.engineering-invoice h1,
+.engineering-invoice h2,
+.engineering-invoice h3 { margin: 0; }
+
+.engineering-invoice address { font-style: normal; overflow-wrap: anywhere; }
+.engineering-heading,
+.engineering-details { display: grid; grid-template-columns: 58% 42%; align-items: start; }
+.engineering-heading { margin-bottom: 16px; text-align: center; }
+.engineering-heading h1 { font-size: clamp(15px, 2.2vw, 21px); font-weight: 700; overflow-wrap: anywhere; }
+.engineering-heading h2 { font-size: clamp(16px, 3vw, 30px); line-height: 1.1; font-weight: 700; color: #5f5f5f; text-transform: uppercase; }
+.engineering-heading p { margin-top: 5px; }
+.engineering-logo { display: block; margin: 0 auto 6px; max-width: 100px; max-height: 42px; object-fit: contain; }
+.engineering-details { align-items: center; margin-bottom: 16px; }
+.engineering-details address { font-weight: 600; padding: 0 8px 0 3px; }
+.engineering-details table { table-layout: fixed; text-align: center; overflow-wrap: anywhere; }
+.engineering-invoice table { border-collapse: collapse; width: 100%; }
+.engineering-invoice th,
+.engineering-invoice td { border: 1px solid #7e7e7e; padding: 4px 6px; }
+.engineering-invoice th,
+.engineering-buyer h3 { background: #dadada; font-weight: 700; }
+.engineering-details th,
+.engineering-items thead th,
+.engineering-buyer h3 { font-size: 11px; text-transform: uppercase; }
+.engineering-buyer { margin-bottom: 16px; }
+.engineering-buyer h3 { border: 1px solid #7e7e7e; padding: 4px 6px; }
+.engineering-buyer address { padding: 4px 3px 0; }
+.engineering-items { table-layout: fixed; }
+.engineering-description { width: 57%; }
+.engineering-qty { width: 8%; }
+.engineering-price { width: 15%; }
+.engineering-items thead th:first-child,
+.engineering-items td:first-child { text-align: left; }
+.engineering-items td { text-align: right; overflow-wrap: anywhere; }
+.engineering-items small { display: block; font-size: 10px; color: #4d4d4d; }
+.engineering-items .engineering-space { height: 280px; }
+.engineering-totals th { background: #fff; text-align: left; }
+.engineering-totals td { font-weight: 700; }
+.engineering-totals .engineering-words { vertical-align: bottom; }
+.engineering-totals .engineering-total th,
+.engineering-totals .engineering-total td { background: #efefef; font-size: 15px; text-transform: uppercase; }
+.engineering-totals .engineering-signatures td { text-align: center; vertical-align: top; height: 68px; }
+.engineering-items tr { break-inside: avoid; }
+
+.invoice-layout-letterhead {
+  --letterhead-accent: #0c5d61;
+  --letterhead-wash: #eaf5f3;
+  border-top: 7px solid var(--letterhead-accent);
+}
+.invoice-layout-letterhead .engineering-heading {
+  text-align: left;
+  align-items: center;
+  border-bottom: 1px solid #b6d7d2;
+  padding-bottom: 16px;
+}
+.invoice-layout-letterhead .engineering-heading > :last-child { text-align: right; }
+.invoice-layout-letterhead .engineering-heading h2 { color: var(--letterhead-accent); text-transform: none; }
+.invoice-layout-letterhead .engineering-logo { margin-left: 0; }
+.invoice-layout-letterhead .engineering-details { grid-template-columns: 55% 45%; }
+.invoice-layout-letterhead .engineering-details address { font-weight: 400; }
+.invoice-layout-letterhead .engineering-buyer h3,
+.invoice-layout-letterhead .engineering-details th { background: var(--letterhead-wash); }
+.invoice-layout-letterhead .engineering-items thead th { background: var(--letterhead-accent); color: #fff; }
+.invoice-layout-letterhead .engineering-items td,
+.invoice-layout-letterhead .engineering-items th { border-color: #b6d7d2; }
+.invoice-layout-letterhead .engineering-items tbody:first-of-type td { border-inline: 0; }
+.invoice-layout-letterhead .engineering-items tbody:first-of-type tr:nth-child(even) { background: #f7faf9; }
+.invoice-layout-letterhead .engineering-totals .engineering-total th,
+.invoice-layout-letterhead .engineering-totals .engineering-total td { background: var(--letterhead-wash); color: var(--letterhead-accent); }
+.invoice-layout-letterhead .engineering-signatures td { height: 48px; }
+
+.invoice-layout-compact { padding: clamp(9px, 2.6%, 23px); font-size: 11px; }
+.invoice-layout-compact .engineering-heading,
+.invoice-layout-compact .engineering-details,
+.invoice-layout-compact .engineering-buyer { margin-bottom: 9px; }
+.invoice-layout-compact .engineering-heading { text-align: left; }
+.invoice-layout-compact .engineering-heading > :last-child { text-align: right; }
+.invoice-layout-compact .engineering-heading h2 { font-size: clamp(14px, 2vw, 19px); color: #242424; }
+.invoice-layout-compact .engineering-logo { margin-left: 0; max-height: 30px; }
+.invoice-layout-compact .engineering-buyer { border: 1px solid #7e7e7e; display: flex; }
+.invoice-layout-compact .engineering-buyer h3 { border: 0; border-right: 1px solid #7e7e7e; min-width: 60px; }
+.invoice-layout-compact .engineering-buyer address { padding: 3px 6px; }
+.invoice-layout-compact table td,
+.invoice-layout-compact table th { padding-block: 2px; }
+.invoice-layout-compact .engineering-totals .engineering-total th,
+.invoice-layout-compact .engineering-totals .engineering-total td { font-size: 12px; }
+.invoice-layout-compact .engineering-signatures td { height: 35px; }
+
+@media (max-width: 480px) {
+  .engineering-invoice { font-size: 11px; }
+  .engineering-invoice th, .engineering-invoice td { padding-inline: 3px; }
+  .engineering-items thead th { font-size: 9px; }
+  .engineering-description { width: 49%; }
+  .engineering-qty { width: 10%; }
+  .engineering-price { width: 20%; }
+}

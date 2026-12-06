@@ -205,7 +205,9 @@ function WorkspaceSettingsPanel({ id }: { id: string }) {
             allow_partial_payment: current.allow_partial_payment,
             default_payment_terms_days: Number(current.default_payment_terms_days),
             default_due_days: Number(current.default_due_days),
-            features: Object.fromEntries(current.features.map((feature) => [feature.key, feature.enabled])),
+            features: Object.fromEntries(current.features
+              .filter((feature) => source?.features.find((saved) => saved.key === feature.key)?.enabled !== feature.enabled)
+              .map((feature) => [feature.key, feature.enabled])),
           })
           setDraft(null)
           await queryClient.invalidateQueries({ queryKey: ['admin-workspace', id] })
@@ -257,7 +259,10 @@ function WorkspaceSettingsPanel({ id }: { id: string }) {
                 checked={feature.enabled}
                 onChange={(event) => update({ features: current.features.map((item) => item.key === feature.key ? { ...item, enabled: event.target.checked } : item) })}
               />
-              <span className="font-medium">{feature.name}</span>
+              <span>
+                <span className="block font-medium">{feature.name}</span>
+                {feature.key === 'quick_billing' && <span className="block text-xs text-muted">Allow staff with billing access to post walk-in bills.</span>}
+              </span>
             </label>
           ))}
         </div>

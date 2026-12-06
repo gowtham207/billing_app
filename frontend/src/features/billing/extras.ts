@@ -32,3 +32,8 @@ export function readExtras(organizationId: string): BillingExtras {
 export function writeExtras(organizationId: string, extras: BillingExtras) {
   localStorage.setItem(`billing.extras.${organizationId}`, JSON.stringify(extras))
 }
+
+export function billingLogo(configuration?: Record<string, unknown>, legacyLogo?: string): string {
+  const logo = configuration && 'logo_data_url' in configuration ? configuration.logo_data_url : legacyLogo
+  return typeof logo === 'string' && /^data:image\/(png|jpeg);base64,/.test(logo) ? logo : ''
+}

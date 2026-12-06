@@ -25,6 +25,7 @@ export async function downloadSheet(filename: string) {
   const host = mountSheet(source)
   try {
     if (document.fonts?.ready) await document.fonts.ready
+    await Promise.allSettled(Array.from(host.querySelectorAll('img'), (image) => image.decode()))
     const canvas = await html2canvas(host, {
       scale: 3,
       backgroundColor: '#ffffff',
@@ -59,10 +60,20 @@ export async function downloadSheet(filename: string) {
       offset += height
       page += 1
     }
-    pdf.save(filename.endsWith('.pdf') ? filename : `${filename}.pdf`)
+    const safeFilename = filename.replaceAll('/', '-')
+    pdf.save(safeFilename.endsWith('.pdf') ? safeFilename : `${safeFilename}.pdf`)
   } finally {
     host.remove()
   }
+}
+
+export function downloadPdfBlob(pdf: Blob, filename: string) {
+  const url = URL.createObjectURL(pdf)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${filename.replaceAll('/', '-')}.pdf`
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
 }
 
 export function printSheet(title: string, format: BillPrintFormat = 'a4') {
@@ -89,6 +100,7 @@ export function printSheet(title: string, format: BillPrintFormat = 'a4') {
   const page = thermal ? 'size:auto;margin:0' : 'size:A4;margin:10mm'
   const print = async () => {
     await doc.fonts?.ready
+    await Promise.allSettled(Array.from(doc.images, (image) => image.decode()))
     win.addEventListener('afterprint', () => frame.remove(), { once: true })
     win.focus()
     try {

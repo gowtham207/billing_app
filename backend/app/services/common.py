@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+import re
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
 from fastapi import HTTPException
 from sqlalchemy import delete, func, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.deps import Context
 from app.models import (
     AuditLog,
+    BillingSettings,
     DocumentSequence,
+    SalesInvoice,
     StatusDefinition,
     StatusGroup,
     StatusHistory,
@@ -203,6 +207,66 @@ def allocate_number(db: Session, organization_id, document_type: str, branch_id=
     number = f"{sequence.prefix}{str(sequence.next_number).zfill(sequence.padding or 5)}{sequence.suffix or ''}"
     sequence.next_number += 1
     return number
+
+
+def invoice_sequence(db: Session, organization_id, *, create: bool = False, lock: bool = False) -> DocumentSequence | None:
+    sequence_query = select(DocumentSequence).where(
+        DocumentSequence.organization_id == organization_id,
+        DocumentSequence.document_type == "sales_invoice",
+        DocumentSequence.branch_id.is_(None),
+    )
+    if create or lock:
+        sequence_query = sequence_query.with_for_update()
+    sequence = db.scalars(sequence_query).one_or_none()
+    if sequence is None and create:
+        db.execute(
+            insert(DocumentSequence)
+            .values(organization_id=organization_id, document_type="sales_invoice", prefix="INV-")
+            .on_conflict_do_nothing(
+                index_elements=[DocumentSequence.organization_id, DocumentSequence.document_type],
+                index_where=DocumentSequence.branch_id.is_(None),
+            )
+        )
+        sequence = db.scalars(sequence_query).one()
+    return sequence
+
+
+def sequence_financial_year(sequence: DocumentSequence) -> int | None:
+    marker = sequence.last_reset_key or ""
+    return int(marker[3:]) if re.fullmatch(r"FY:[0-9]{4}", marker) else None
+
+
+def allocate_invoice_number(db: Session, organization_id, invoice_date: date, branch_id=None) -> str:
+    settings = db.get(BillingSettings, organization_id, with_for_update={"read": True})
+    if settings is None or settings.invoice_number_format is None:
+        return allocate_number(db, organization_id, "sales_invoice", branch_id)
+
+    # Configured invoice numbers share the organization counter across all branches.
+    sequence = invoice_sequence(db, organization_id, create=True)
+    assert sequence is not None
+    financial_year = invoice_date.year - int(invoice_date.month < 4)
+    if sequence.reset_period == "yearly" and "{financial_year}" in settings.invoice_number_format:
+        previous_year = sequence_financial_year(sequence)
+        if previous_year is None or financial_year > previous_year:
+            if previous_year is not None:
+                sequence.next_number = 1
+            sequence.last_reset_key = f"FY:{financial_year:04d}"
+
+    while True:
+        number = re.sub(
+            r"\{number(?::([1-9]))?\}",
+            lambda match: str(sequence.next_number).zfill(int(match[1]) if match[1] else sequence.padding),
+            settings.invoice_number_format,
+        ).replace("{year}", f"{invoice_date.year:04d}").replace(
+            "{financial_year}", f"{financial_year:04d}-{(financial_year + 1) % 100:02d}"
+        )
+        sequence.next_number += 1
+        existing = db.scalar(select(SalesInvoice.id).where(
+            SalesInvoice.organization_id == organization_id,
+            SalesInvoice.invoice_no == number,
+        ))
+        if existing is None:
+            return number
 
 
 def get_status(db: Session, organization_id, module_key: str, entity_key: str, status_key: str) -> StatusDefinition:

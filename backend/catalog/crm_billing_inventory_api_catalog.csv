@@ -191,6 +191,7 @@ Purchasing,POST,/api/v1/purchases/supplier-payments,Record supplier payment,Core
 Purchasing,POST,/api/v1/purchases/supplier-payments/{id}/allocate,Allocate supplier payment,Core
 Billing - Settings & Masters,GET,/api/v1/billing/settings,Get billing settings,Core
 Billing - Settings & Masters,PUT,/api/v1/billing/settings,Update billing settings,Core
+Billing - Settings & Masters,DELETE,/api/v1/billing/settings/logo,Remove company logo,Core
 Billing - Settings & Masters,GET,/api/v1/billing/sequences,List document sequences,Core
 Billing - Settings & Masters,POST,/api/v1/billing/sequences,Create document sequence,Core
 Billing - Settings & Masters,PUT,/api/v1/billing/sequences/{id},Update document sequence,Core
@@ -221,6 +222,9 @@ Billing - Quotations & Sales Orders,POST,/api/v1/billing/orders/{id}/cancel,Canc
 Billing - Quotations & Sales Orders,POST,/api/v1/billing/orders/{id}/convert-to-invoice,Convert sales order to invoice,Core
 Billing - Invoices & Payments,GET,/api/v1/billing/invoices,List sales invoices,Core
 Billing - Invoices & Payments,POST,/api/v1/billing/invoices,Create sales invoice,Core
+Billing - Invoices & Payments,POST,/api/v1/billing/invoices/quick,Create and post walk-in invoice,Core
+Billing - Invoices & Payments,GET,/api/v1/billing/invoices/quick/warehouses,List eligible walk-in invoice warehouses,Core
+Billing - Invoices & Payments,GET,/api/v1/billing/invoices/quick/products,Search products for walk-in invoicing,Core
 Billing - Invoices & Payments,GET,/api/v1/billing/invoices/{id},Get invoice details,Core
 Billing - Invoices & Payments,PUT,/api/v1/billing/invoices/{id},Update draft invoice,Core
 Billing - Invoices & Payments,POST,/api/v1/billing/invoices/{id}/approve,Approve invoice,Core

@@ -15,6 +15,7 @@ const WRITE_ALIASES: Record<string, string> = {
   'products.update': 'inventory.write',
   'products.delete': 'inventory.write',
   'invoices.create': 'billing.write',
+  'invoices.quick': 'billing.write',
   'quotations.create': 'billing.write',
   'orders.create': 'billing.write',
   'invoices.post': 'billing.write',
@@ -45,6 +46,7 @@ const FEATURE_OF: Record<string, string> = {
 }
 
 export function allows(input: { permissions: string[]; roles: string[]; platformAdmin: boolean; modules?: string[] | null }, permission: string): boolean {
+  if (permission === 'invoices.quick' && !input.modules?.includes('quick_billing')) return false
   const key = WRITE_ALIASES[permission] ?? permission
   const feature = FEATURE_OF[key]
   if (input.modules && feature && !input.modules.includes(feature)) return false

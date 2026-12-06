@@ -4,6 +4,7 @@ export function ThermalBill({ invoice }: { invoice: TaxInvoiceView }) {
   return (
     <article className="thermal-bill">
       <header>
+        {invoice.logo && <img className="thermal-logo" src={invoice.logo} alt="" />}
         <h1>{invoice.businessName}</h1>
         {invoice.seller.slice(1).map((line, index) => <p key={index}>{line}</p>)}
         <h2>{invoice.documentTitle}</h2>
@@ -12,10 +13,14 @@ export function ThermalBill({ invoice }: { invoice: TaxInvoiceView }) {
         {invoice.dueDate !== '—' ? <p>{invoice.dueLabel} {invoice.dueDate}</p> : null}
       </header>
       <section className="thermal-rows">
-        <h2>Bill to</h2>
+        <h2>{invoice.separateShipping ? 'Bill to' : 'To'}</h2>
         {invoice.buyer.map((line, index) => <p key={index}>{line}</p>)}
         {invoice.placeOfSupply !== '—' ? <p>Place of supply: {invoice.placeOfSupply}</p> : null}
       </section>
+      {invoice.separateShipping && <section className="thermal-rows">
+        <h2>Ship to</h2>
+        {invoice.shipTo.map((line, index) => <p key={index}>{line}</p>)}
+      </section>}
       <section className="thermal-rows">
         <p className="thermal-pair"><strong>Item</strong><strong>Amount (INR)</strong></p>
         {invoice.lines.map((line) => (

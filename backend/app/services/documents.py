@@ -5,7 +5,8 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.deps import Context
@@ -36,8 +37,10 @@ from app.models import (
     StockTransfer,
     StockTransferItem,
     SupplierPayment,
+    Warehouse,
 )
-from app.services.common import allocate_number, apply_movement, audit, ensure_mutable, get_scoped, invoice_audit_snapshot, money, quantity, set_status, status_key
+from app.schemas.requests import InvoiceCreateBody, QuickInvoiceCreateBody
+from app.services.common import allocate_invoice_number, allocate_number, apply_movement, audit, ensure_mutable, get_scoped, invoice_audit_snapshot, money, quantity, set_status, status_key
 
 
 def _header_totals(lines: list[dict], *, price_key: str, discount_key: str = "discount_amount", tax_key: str = "tax_amount", shipping=0):
@@ -263,13 +266,16 @@ def create_invoice(db: Session, ctx: Context, body, order: SalesOrder | None = N
         source_lines = [_priced(line) for line in source_lines]
     shipping = getattr(body, "shipping_amount", 0) or 0
     subtotal, discount, tax, grand = _header_totals(source_lines, price_key="unit_price", shipping=shipping)
+    invoice_date = getattr(body, "invoice_date", None) or date.today()
     invoice = SalesInvoice(
         organization_id=ctx.organization_id,
         branch_id=getattr(body, "branch_id", None) if order is None else order.branch_id,
         customer_id=customer_id,
         sales_order_id=None if order is None else order.id,
-        invoice_no=getattr(body, "invoice_no", None) or allocate_number(db, ctx.organization_id, "sales_invoice", getattr(body, "branch_id", None)),
-        invoice_date=getattr(body, "invoice_date", None) or date.today(),
+        invoice_no=getattr(body, "invoice_no", None) or allocate_invoice_number(
+            db, ctx.organization_id, invoice_date, getattr(body, "branch_id", None)
+        ),
+        invoice_date=invoice_date,
         due_date=getattr(body, "due_date", None),
         currency=getattr(body, "currency", None) or (order.currency if order else "INR"),
         subtotal=subtotal,
@@ -303,6 +309,73 @@ def create_invoice(db: Session, ctx: Context, body, order: SalesOrder | None = N
     set_status(db, invoice, ctx=ctx, module_key="billing", entity_key="sales_invoice", status_key="draft")
     db.refresh(invoice)
     return invoice
+
+
+def quick_invoice_warehouses(db: Session, ctx: Context, branch_id) -> list[Warehouse]:
+    return list(db.scalars(select(Warehouse).where(
+        Warehouse.organization_id == ctx.organization_id,
+        Warehouse.is_active.is_(True),
+        or_(Warehouse.branch_id == branch_id, Warehouse.branch_id.is_(None)),
+    ).order_by(Warehouse.name)))
+
+
+def create_quick_invoice(db: Session, ctx: Context, body: QuickInvoiceCreateBody) -> SalesInvoice:
+    warehouses = quick_invoice_warehouses(db, ctx, body.branch_id)
+    branch_warehouses = [warehouse for warehouse in warehouses if warehouse.branch_id == body.branch_id]
+    preferred = branch_warehouses or warehouses
+    available = {warehouse.id for warehouse in warehouses}
+    items = []
+    snapshot = dict(body.billing_snapshot or {})
+    snapshot_lines = snapshot.get("lines")
+    if isinstance(snapshot_lines, list) and len(snapshot_lines) == len(body.items) and all(isinstance(line, dict) for line in snapshot_lines):
+        snapshot_lines = [dict(line) for line in snapshot_lines]
+        snapshot["lines"] = snapshot_lines
+    else:
+        snapshot.pop("lines", None)
+        snapshot_lines = None
+    for index, item in enumerate(body.items):
+        warehouse_id = item.warehouse_id
+        if item.product_id:
+            product = get_scoped(db, Product, item.product_id, ctx.organization_id)
+            if not product.is_active:
+                raise HTTPException(status_code=422, detail=f"{product.name} is no longer available")
+            if product.track_inventory and not warehouse_id:
+                if len(preferred) != 1:
+                    raise HTTPException(status_code=422, detail=f"Choose a warehouse for {product.name}")
+                warehouse_id = preferred[0].id
+        if warehouse_id and warehouse_id not in available:
+            raise HTTPException(status_code=422, detail=f"Choose an active warehouse for {item.description} in this branch")
+        items.append(item.model_copy(update={"warehouse_id": warehouse_id}))
+        if snapshot_lines is not None:
+            snapshot_lines[index]["warehouse_id"] = str(warehouse_id) if warehouse_id else None
+
+    customer_query = select(Customer.id).where(
+        Customer.organization_id == ctx.organization_id,
+        Customer.customer_code == "WALK-IN",
+    )
+    customer_id = db.scalar(customer_query)
+    if customer_id is None:
+        customer_id = db.scalar(
+            insert(Customer)
+            .values(
+                organization_id=ctx.organization_id,
+                customer_code="WALK-IN",
+                customer_type="individual",
+                display_name="Walk-in Customer",
+            )
+            .on_conflict_do_nothing(index_elements=[Customer.organization_id, Customer.customer_code])
+            .returning(Customer.id)
+        ) or db.scalars(customer_query).one()
+
+    invoice = create_invoice(db, ctx, InvoiceCreateBody(
+        customer_id=customer_id,
+        branch_id=body.branch_id,
+        invoice_date=body.invoice_date,
+        billing_snapshot=snapshot,
+        items=items,
+    ))
+    set_status(db, invoice, ctx=ctx, module_key="billing", entity_key="sales_invoice", status_key="approved")
+    return post_invoice(db, ctx, invoice)
 
 
 def _tracked_invoice_lines(db: Session, invoice: SalesInvoice):

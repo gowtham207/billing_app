@@ -1,0 +1,90 @@
+.stitch-invoice {
+  --stitch-ink: #19292c;
+  --stitch-accent: #0d5d65;
+  --stitch-rule: #ccd9db;
+  --stitch-wash: #eef4f4;
+  color: var(--stitch-ink);
+  background: white;
+  font: 12px/1.4 Arial, Helvetica, sans-serif;
+  print-color-adjust: exact;
+}
+.stitch-content { min-width: 0; padding: clamp(12px, 4%, 32px); }
+.stitch-invoice :is(h1, h2, h3, p, dl, dd) { margin: 0; }
+.stitch-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 20px; padding-bottom: 13px; border-bottom: 1px solid var(--stitch-rule); }
+.stitch-brand { display: flex; gap: 9px; align-items: center; min-width: 0; overflow-wrap: anywhere; }
+.stitch-brand h1 { font: 700 clamp(16px, 2.6vw, 26px)/1.15 Arial, sans-serif; }
+.stitch-brand p { margin-top: 3px; }
+.stitch-logo { max-width: 65px; max-height: 41px; object-fit: contain; }
+.stitch-meta { min-width: 112px; text-align: right; }
+.stitch-meta h2 { margin-bottom: 4px; color: var(--stitch-accent); font-size: clamp(16px, 2.6vw, 26px); font-weight: 700; line-height: 1.1; }
+.stitch-meta dl > div, .stitch-summary dl > div { display: flex; justify-content: space-between; gap: 8px; }
+.stitch-meta dd, .stitch-summary dd { font-variant-numeric: tabular-nums; font-weight: 700; overflow-wrap: anywhere; }
+.stitch-parties { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-bottom: 17px; }
+.stitch-party { padding: 8px; min-width: 0; overflow-wrap: anywhere; }
+.stitch-party address { font-style: normal; }
+.stitch-invoice h3 { margin-bottom: 3px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .045em; }
+.stitch-items { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.stitch-items th, .stitch-items td { padding: 6px 5px; border-bottom: 1px solid var(--stitch-rule); text-align: right; }
+.stitch-items :is(th, td):nth-child(2) { text-align: left; overflow-wrap: anywhere; }
+.stitch-items thead th { background: var(--stitch-wash); font-size: 10px; }
+.stitch-items tr { break-inside: avoid; }
+.stitch-summary { display: grid; grid-template-columns: 1fr minmax(135px, .8fr); gap: 16px; margin-top: 16px; break-inside: avoid; }
+.stitch-summary h3:not(:first-child) { margin-top: 10px; }
+.stitch-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+.stitch-summary dl > div { padding: 3px 6px; }
+.stitch-summary .stitch-total { border-top: 2px solid var(--stitch-accent); margin-top: 4px; font-weight: 700; font-size: 14px; }
+.stitch-signatures { display: flex; justify-content: space-between; gap: 12px; padding-top: 21px; margin-top: 21px; border-top: 1px solid var(--stitch-rule); font-weight: 700; break-inside: avoid; }
+
+.stitch-classic_executive { --stitch-accent: #18344c; }
+.stitch-classic_executive .stitch-parties { gap: 0; border: 1px solid var(--stitch-rule); background: #f6f8fa; }
+.stitch-classic_executive .stitch-party + .stitch-party { border-left: 1px solid var(--stitch-rule); }
+.stitch-classic_executive .stitch-items th { background: #18344c; color: white; }
+.stitch-modern_minimalist { --stitch-accent: #172327; --stitch-rule: #d6dddd; }
+.stitch-modern_minimalist .stitch-party { padding-inline: 0; }
+.stitch-modern_minimalist .stitch-items th { background: white; border-top: 1px solid var(--stitch-rule); }
+.stitch-modern_minimalist .stitch-items td { padding-block: 9px; }
+.stitch-teal_banner .stitch-header, .stitch-teal_banner_bulk .stitch-header {
+  background: #115c64; color: white; margin-inline: calc(-1 * clamp(12px, 4%, 32px));
+  margin-top: calc(-1 * clamp(12px, 4%, 32px)); padding: 18px clamp(12px, 4%, 32px);
+}
+.stitch-teal_banner .stitch-meta h2, .stitch-teal_banner_bulk .stitch-meta h2 { color: white; }
+.stitch-teal_banner .stitch-party, .stitch-teal_banner_bulk .stitch-party { background: var(--stitch-wash); }
+.stitch-teal_banner .stitch-total, .stitch-teal_banner_bulk .stitch-total { background: var(--stitch-wash); color: var(--stitch-accent); }
+.stitch-teal_banner_bulk { font-size: 10px; }
+.stitch-teal_banner_bulk .stitch-header { padding-block: 10px; }
+.stitch-teal_banner_bulk .stitch-items th, .stitch-teal_banner_bulk .stitch-items td { padding: 3px 2px; font-size: 9px; }
+.stitch-teal_banner_bulk .stitch-items th { overflow-wrap: anywhere; }
+.stitch-teal_banner_bulk .stitch-items tbody tr:nth-child(even) { background: #f6f9f9; }
+.stitch-compact_ledger { --stitch-rule: #8c999a; font-size: 10px; }
+.stitch-compact_ledger .stitch-content { padding: 14px; border: 1px solid var(--stitch-rule); }
+.stitch-compact_ledger .stitch-header, .stitch-compact_ledger .stitch-parties { margin-bottom: 8px; }
+.stitch-compact_ledger .stitch-parties { gap: 0; border: 1px solid var(--stitch-rule); }
+.stitch-compact_ledger .stitch-party + .stitch-party, .stitch-compact_ledger .stitch-items :is(th, td) { border-left: 1px solid var(--stitch-rule); }
+.stitch-compact_ledger .stitch-items :is(th, td) { padding-block: 3px; }
+.stitch-two_column_sidebar { display: grid; grid-template-columns: minmax(145px, .34fr) minmax(0, 1fr); }
+.stitch-rail { background: #203743; color: white; padding: 16px; min-width: 0; }
+.stitch-rail .stitch-brand { flex-wrap: wrap; margin-bottom: 13px; }
+.stitch-rail .stitch-party { padding-inline: 0; }
+.stitch-rail .stitch-meta { margin-top: 15px; text-align: left; }
+.stitch-rail .stitch-meta h2 { color: white; }
+.stitch-two_column_sidebar .stitch-parties { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stitch-two_column_sidebar .stitch-party { background: var(--stitch-wash); }
+.stitch-parties.stitch-parties-shared { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stitch-two_column_sidebar .stitch-parties.stitch-parties-shared { grid-template-columns: minmax(0, 1fr); }
+.stitch-warm_editorial { --stitch-accent: #685038; --stitch-rule: #d8cabb; --stitch-wash: #f5eee4; border-top: 5px solid #947756; }
+.stitch-warm_editorial :is(h1, h2) { font-family: Georgia, 'Times New Roman', serif; }
+.stitch-warm_editorial .stitch-parties { border-bottom: 1px solid var(--stitch-rule); }
+.stitch-warm_editorial .stitch-items th { background: white; border-bottom-color: #947756; }
+.stitch-warm_editorial .stitch-summary { padding: 10px; background: var(--stitch-wash); }
+
+@media screen and (max-width: 550px) {
+  .stitch-invoice { font-size: 10px; }
+  .stitch-two_column_sidebar { display: block; }
+  .stitch-rail .stitch-meta { text-align: left; }
+  .stitch-items th, .stitch-items td { padding-inline: 2px; }
+  .stitch-teal_banner_bulk .stitch-content { overflow-x: auto; }
+  .stitch-teal_banner_bulk .stitch-items { min-width: 510px; }
+}
+@media print {
+  .stitch-items thead { display: table-header-group; }
+}

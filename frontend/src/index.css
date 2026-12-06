@@ -303,6 +303,7 @@ body {
 
 .gst-head h2 { text-align: right; }
 .gst-head p { margin: 0.15rem 0; }
+.gst-logo { display: block; width: auto; height: auto; max-width: 8rem; max-height: 3rem; margin-bottom: .375rem; object-fit: contain; }
 .gst-meta { text-align: right; }
 .gst-meta p { margin: 0.12rem 0; }
 
@@ -314,6 +315,7 @@ body {
   border-radius: 0.35rem;
   overflow: hidden;
 }
+.gst-parties.gst-parties-shared { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 .gst-party {
   padding: 0.7rem 0.8rem 0.85rem;
@@ -397,7 +399,7 @@ body {
 @container (max-width: 640px) {
   .gst-head { flex-direction: column; }
   .gst-meta, .gst-head h2 { text-align: left; }
-  .gst-parties, .gst-lower, .gst-sign { grid-template-columns: 1fr; }
+  .gst-parties, .gst-parties.gst-parties-shared, .gst-lower, .gst-sign { grid-template-columns: 1fr; }
   .gst-party + .gst-party { border-left: 0; border-top: 1px solid #e2e8f0; }
   .gst-watermark { font-size: 2.4rem; letter-spacing: 0.12em; }
 }

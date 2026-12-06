@@ -184,6 +184,15 @@ export type TaxRate = {
 
 export type BillingSettings = {
   organization_id: string
+  invoice_number_format: string | null
+  invoice_sequence: {
+    next_number: string
+    padding: number
+    reset: 'never' | 'financial_year'
+    financial_year_start: number | null
+    default_pattern: string | null
+  }
+  configuration: Record<string, unknown>
   default_currency: string
   tax_inclusive_pricing: boolean
   allow_partial_payment: boolean

@@ -95,6 +95,7 @@ INSERT INTO app.modules (module_key, name) VALUES
     ('inventory', 'Inventory'),
     ('purchasing', 'Purchasing'),
     ('billing', 'Billing'),
+    ('quick_billing', 'Quick billing'),
     ('expenses', 'Expenses'),
     ('analytics', 'Analytics'),
     ('settings', 'Settings')

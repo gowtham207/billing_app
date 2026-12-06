@@ -1,4 +1,5 @@
 import uuid
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response as RawResponse
@@ -16,6 +17,7 @@ from app.models import (
     InvoiceTemplate,
     Payment,
     PaymentMethod,
+    Product,
     Quotation,
     QuotationItem,
     SalesInvoice,
@@ -28,8 +30,6 @@ from app.models import (
     TaxRate,
 )
 from app.schemas.generated import (
-    BillingSettingsRead,
-    BillingSettingsUpdate,
     CreditNoteRead,
     DocumentSequenceCreate,
     DocumentSequenceRead,
@@ -50,19 +50,24 @@ from app.schemas.generated import (
     TaxRateCreate,
     TaxRateRead,
     TaxRateUpdate,
+    WarehouseRead,
 )
 from app.schemas.requests import (
     AllocateInvoices,
     AllocationIn,
+    BillingSettingsResponse,
+    BillingSettingsUpdateRequest,
     CreditNoteCreateRequest,
     InvoiceCreateBody,
     PaymentCreateRequest,
+    QuickInvoiceCreateBody,
+    QuickInvoiceProductRead,
     QuotationCreateRequest,
     ReturnCreateRequest,
     SalesOrderCreateRequest,
     TaxGroupCreateRequest,
 )
-from app.services.common import apply_update, create_model, get_scoped, set_status, status_key
+from app.services.common import apply_update, create_model, get_scoped, invoice_sequence, sequence_financial_year, set_status, status_key
 from app.services.documents import (
     allocate_customer_payment,
     cancel_invoice,
@@ -70,12 +75,14 @@ from app.services.documents import (
     create_credit_note,
     create_invoice,
     create_quotation,
+    create_quick_invoice,
     create_return,
     create_sales_order,
     delete_customer_payment,
     delete_quotation,
     delete_sales_order,
     post_invoice,
+    quick_invoice_warehouses,
     refund_payment,
     update_sales_invoice,
 )
@@ -84,6 +91,7 @@ from app.services.reports import customer_ledger, not_cancelled
 
 router = APIRouter(prefix="/billing", dependencies=[Depends(module_access("billing.read", "billing.write", "billing"))])
 P = "billing.write"
+QUICK_BILLING_ACCESS = Depends(module_access(P, P, "quick_billing"))
 
 mount_collection(router, name="sequences", path="/sequences", model=DocumentSequence, read=DocumentSequenceRead, create=DocumentSequenceCreate, tag="Billing - Settings & Masters", permission="settings.write")
 mount_item(router, name="sequences", path="/sequences", model=DocumentSequence, read=DocumentSequenceRead, update=DocumentSequenceUpdate, tag="Billing - Settings & Masters", permission="settings.write", can_get=False, can_delete=False)
@@ -94,7 +102,21 @@ mount_collection(router, name="templates", path="/invoice-templates", model=Invo
 mount_item(router, name="templates", path="/invoice-templates", model=InvoiceTemplate, read=InvoiceTemplateRead, update=InvoiceTemplateUpdate, tag="Billing - Settings & Masters", permission="settings.write", can_get=False, can_delete=False)
 
 
-@router.get("/settings", response_model=BillingSettingsRead, tags=["Billing - Settings & Masters"])
+def _billing_settings_response(db: Session, row: BillingSettings) -> BillingSettingsResponse:
+    sequence = invoice_sequence(db, row.organization_id)
+    return BillingSettingsResponse.model_validate({
+        **{key: getattr(row, key) for key in BillingSettingsResponse.model_fields if key != "invoice_sequence"},
+        "invoice_sequence": {
+            "next_number": str(sequence.next_number if sequence else 1),
+            "padding": sequence.padding if sequence else 5,
+            "reset": "financial_year" if sequence and sequence.reset_period == "yearly" and "{financial_year}" in (row.invoice_number_format or "") else "never",
+            "financial_year_start": sequence_financial_year(sequence) if sequence else None,
+            "default_pattern": f"{sequence.prefix}{{number}}{sequence.suffix or ''}" if sequence else None,
+        },
+    })
+
+
+@router.get("/settings", response_model=BillingSettingsResponse, tags=["Billing - Settings & Masters"])
 def get_settings(db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     row = db.get(BillingSettings, ctx.organization_id)
     if row is None:
@@ -102,18 +124,47 @@ def get_settings(db: Session = Depends(get_db), ctx: Context = Depends(require_o
         db.add(row)
         db.flush()
         db.refresh(row)
-    return row
+    return _billing_settings_response(db, row)
 
 
-@router.put("/settings", response_model=BillingSettingsRead, tags=["Billing - Settings & Masters"])
-def update_settings(body: BillingSettingsUpdate, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
+@router.put("/settings", response_model=BillingSettingsResponse, tags=["Billing - Settings & Masters"])
+def update_settings(body: BillingSettingsUpdateRequest, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     require_write(ctx, "settings.write")
-    row = db.get(BillingSettings, ctx.organization_id)
+    row = db.get(BillingSettings, ctx.organization_id, with_for_update=True)
     if row is None:
         row = BillingSettings(organization_id=ctx.organization_id)
         db.add(row)
         db.flush()
-    return apply_update(db, row, body.model_dump(exclude_unset=True), ctx)
+    updates = body.model_dump(exclude_unset=True, exclude={"logo_data_url", "invoice_template", "invoice_next_number", "invoice_sequence_reset"})
+    config_updates = body.model_dump(include={"logo_data_url", "invoice_template"}, exclude_unset=True)
+    if config_updates:
+        updates["configuration"] = {**updates.get("configuration", row.configuration), **config_updates}
+    pattern = updates.get("invoice_number_format", row.invoice_number_format)
+    if body.invoice_sequence_reset == "financial_year" and "{financial_year}" not in (pattern or ""):
+        raise HTTPException(status_code=422, detail="A financial-year reset requires the financial year in the invoice number")
+    if body.invoice_next_number is not None or body.invoice_sequence_reset is not None or "invoice_number_format" in updates:
+        sequence = invoice_sequence(
+            db, ctx.organization_id, create=bool(pattern) or body.invoice_next_number is not None, lock=True,
+        )
+        if sequence is not None:
+            if body.invoice_sequence_reset == "never" or "{financial_year}" not in (pattern or ""):
+                if sequence.reset_period == "yearly":
+                    sequence.reset_period = "never"
+                    sequence.last_reset_key = None
+            elif body.invoice_sequence_reset == "financial_year" or sequence.reset_period == "yearly":
+                if sequence.reset_period != "yearly" or body.invoice_next_number is not None:
+                    today = date.today()
+                    financial_year = today.year - int(today.month < 4)
+                    sequence.last_reset_key = f"FY:{max(financial_year, sequence_financial_year(sequence) or 0):04d}"
+                sequence.reset_period = "yearly"
+            if body.invoice_next_number is not None:
+                sequence.next_number = int(body.invoice_next_number)
+    return _billing_settings_response(db, apply_update(db, row, updates, ctx))
+
+
+@router.delete("/settings/logo", response_model=BillingSettingsResponse, tags=["Billing - Settings & Masters"])
+def remove_company_logo(db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
+    return update_settings(BillingSettingsUpdateRequest(logo_data_url=None), db, ctx)
 
 
 @router.get("/tax-groups", tags=["Billing - Settings & Masters"])
@@ -278,6 +329,30 @@ def add_invoice(body: InvoiceCreateBody, db: Session = Depends(get_db), ctx: Con
     return create_invoice(db, ctx, body)
 
 
+@router.post("/invoices/quick", response_model=SalesInvoiceRead, status_code=201, tags=["Billing - Invoices & Payments"], dependencies=[QUICK_BILLING_ACCESS])
+def add_quick_invoice(body: QuickInvoiceCreateBody, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
+    return create_quick_invoice(db, ctx, body)
+
+
+@router.get("/invoices/quick/warehouses", response_model=list[WarehouseRead], tags=["Billing - Invoices & Payments"], dependencies=[QUICK_BILLING_ACCESS])
+def list_quick_invoice_warehouses(branch_id: uuid.UUID | None = None, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
+    return quick_invoice_warehouses(db, ctx, branch_id)
+
+
+@router.get("/invoices/quick/products", response_model=list[QuickInvoiceProductRead], tags=["Billing - Invoices & Payments"], dependencies=[QUICK_BILLING_ACCESS])
+def list_quick_invoice_products(q: str = Query("", max_length=180), limit: int = Query(15, ge=1, le=100), db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
+    term = q.strip().lower()
+    exact_match = (func.lower(Product.barcode) == term) | (func.lower(Product.sku) == term)
+    stmt = select(Product).where(Product.organization_id == ctx.organization_id, Product.is_active.is_(True))
+    if term:
+        stmt = stmt.where(
+            Product.name.icontains(term, autoescape=True)
+            | Product.sku.icontains(term, autoescape=True)
+            | Product.barcode.icontains(term, autoescape=True)
+        ).order_by(func.coalesce(exact_match, False).desc())
+    return db.scalars(stmt.order_by(Product.name, Product.id).limit(limit)).all()
+
+
 @router.get("/invoices/{id}", response_model=SalesInvoiceRead, tags=["Billing - Invoices & Payments"])
 def get_invoice(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Depends(require_org)):
     return get_scoped(db, SalesInvoice, id, ctx.organization_id)
@@ -319,8 +394,12 @@ def invoice_pdf(id: uuid.UUID, db: Session = Depends(get_db), ctx: Context = Dep
     invoice = get_scoped(db, SalesInvoice, id, ctx.organization_id)
     customer = db.get(Customer, invoice.customer_id)
     items = db.scalars(select(SalesInvoiceItem).where(SalesInvoiceItem.invoice_id == invoice.id)).all()
-    filename = invoice.invoice_no.replace('"', "")
-    return RawResponse(build_invoice_pdf(invoice, customer, items), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{filename}.pdf"'})
+    filename = invoice.invoice_no.replace('"', "").replace("/", "-")
+    settings = db.get(BillingSettings, ctx.organization_id)
+    config = settings.configuration if settings else {}
+    return RawResponse(build_invoice_pdf(
+        invoice, customer, items, logo=config.get("logo_data_url"), template=config.get("invoice_template"),
+    ), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{filename}.pdf"'})
 
 
 @router.get("/invoices/{id}/payments", tags=["Billing - Invoices & Payments"])

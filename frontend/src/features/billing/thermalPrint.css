@@ -10,6 +10,7 @@
 }
 
 .thermal-bill header { text-align: center; }
+.thermal-logo { display: block; width: auto; height: auto; max-width: 28mm; max-height: 13mm; margin: 0 auto 1.5mm; }
 .thermal-bill :is(h1, h2, p) { margin: 0; }
 .thermal-bill h1 { font-size: 13pt; }
 .thermal-bill h2 { font-size: 10pt; }

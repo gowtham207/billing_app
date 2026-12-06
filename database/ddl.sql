@@ -824,6 +824,9 @@ CREATE TABLE app.billing_settings (
     decimal_places smallint NOT NULL DEFAULT 2 CHECK (decimal_places BETWEEN 0 AND 4),
     rounding_method varchar(20) NOT NULL DEFAULT 'half_up'
         CHECK (rounding_method IN ('half_up','half_even','up','down')),
+    invoice_number_format varchar(38),
+    configuration jsonb NOT NULL DEFAULT '{}'::jsonb
+        CHECK (jsonb_typeof(configuration) = 'object'),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 

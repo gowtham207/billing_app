@@ -62,6 +62,7 @@ export function AppRouter() {
         <Route path="billing/orders/:id" element={<Allow permission="billing.read"><SalesOrderDetailPage /></Allow>} />
         <Route path="billing/invoices" element={<Allow permission="billing.read"><InvoicesPage /></Allow>} />
         <Route path="billing/invoices/new" element={<Allow permission="billing.write"><InvoiceEditorPage /></Allow>} />
+        <Route path="billing/invoices/quick" element={<Allow permission="invoices.quick"><InvoiceEditorPage key="quick" quick /></Allow>} />
         <Route path="billing/invoices/:id/edit" element={<Allow permission="billing.write"><InvoiceEditorPage /></Allow>} />
         <Route path="billing/invoices/:id" element={<Allow permission="billing.read"><InvoiceDetailPage /></Allow>} />
         <Route path="billing/payments" element={<Allow permission="billing.read"><PaymentsPage /></Allow>} />

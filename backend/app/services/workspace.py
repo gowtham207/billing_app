@@ -44,6 +44,8 @@ def features(db: Session, organization_id: uuid.UUID) -> list[dict]:
     else:
         included = set(db.scalars(select(PlanModule.module_id).where(PlanModule.plan_id == subscription.plan_id)))
         enabled = {module.id for module in modules if module.id in included}
+    # Quick billing is enabled only through an explicit organization override.
+    enabled.difference_update(module.id for module in modules if module.module_key == "quick_billing")
     now = datetime.now(timezone.utc)
     overrides = db.scalars(
         select(OrganizationModuleOverride).where(OrganizationModuleOverride.organization_id == organization_id)
@@ -78,6 +80,8 @@ def set_feature(db: Session, organization_id: uuid.UUID, module_key: str, enable
         )
     else:
         row.is_enabled = enabled
+        if module_key == "quick_billing":
+            row.expires_at = None
     db.flush()
 
 

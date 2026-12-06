@@ -3,8 +3,52 @@ from __future__ import annotations
 import uuid
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, JsonValue, field_validator
+
+from app.core.billing_logo import decode_billing_logo
+from app.schemas.base import AppSchema
+from app.schemas.generated import BillingSettingsRead, BillingSettingsUpdate
+
+
+class InvoiceSequenceSettings(AppSchema):
+    next_number: str
+    padding: int
+    reset: Literal["never", "financial_year"]
+    financial_year_start: int | None
+    default_pattern: str | None
+
+
+class BillingSettingsResponse(BillingSettingsRead):
+    invoice_sequence: InvoiceSequenceSettings
+
+
+class InvoiceTemplateSettings(BaseModel):
+    layout: Literal["standard", "engineering", "letterhead", "compact", "classic_executive",
+                    "modern_minimalist", "teal_banner", "teal_banner_bulk", "compact_ledger",
+                    "two_column_sidebar", "warm_editorial"]
+    subtitle: str = Field(default="", max_length=100)
+
+
+class BillingSettingsUpdateRequest(BillingSettingsUpdate):
+    configuration: dict[str, JsonValue] = Field(default_factory=dict)
+    logo_data_url: str | None = None
+    invoice_template: InvoiceTemplateSettings | None = None
+    invoice_next_number: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,17}$")
+    invoice_sequence_reset: Literal["never", "financial_year"] | None = None
+    invoice_number_format: str | None = Field(
+        default=None,
+        max_length=38,
+        pattern=r"^(?:[A-Za-z0-9_/()-]|\{year\}|\{financial_year\})*\{number(?::[1-9])?\}(?:[A-Za-z0-9_/()-]|\{year\}|\{financial_year\})*$",
+    )
+
+    @field_validator("logo_data_url")
+    @classmethod
+    def validate_logo(cls, value: str | None) -> str | None:
+        if value is not None and decode_billing_logo(value) is None:
+            raise ValueError("Use a PNG or JPEG logo up to 1 MB and 2048 pixels per side")
+        return value
 
 
 class RegisterRequest(BaseModel):
@@ -151,6 +195,22 @@ class InvoiceCreateBody(BaseModel):
     billing_snapshot: dict | None = None  # from, to, and bill_to are stored independently
     reopen: bool = False  # return a posted invoice to draft instead of keeping it issued
     items: list[SaleLine] = Field(min_length=1)
+
+
+class QuickInvoiceCreateBody(BaseModel):
+    branch_id: uuid.UUID | None = None
+    invoice_date: date | None = None
+    billing_snapshot: dict | None = None
+    items: list[SaleLine] = Field(min_length=1)
+
+
+class QuickInvoiceProductRead(AppSchema):
+    id: uuid.UUID
+    name: str
+    sku: str
+    barcode: str | None
+    description: str | None
+    selling_price: Decimal
 
 
 class PurchaseLine(BaseModel):

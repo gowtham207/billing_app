@@ -67,7 +67,11 @@ export function apiError(error: unknown): string {
   if (axios.isAxiosError(error)) {
     const detail = error.response?.data?.detail
     if (typeof detail === 'string') return detail
-    if (Array.isArray(detail)) return detail.map((item) => item.msg ?? JSON.stringify(item)).join(', ')
+    if (Array.isArray(detail)) return detail.map((item) => {
+      const field = Array.isArray(item.loc) ? item.loc.slice(1).join('.') : ''
+      const message = item.msg ?? 'Invalid value'
+      return field ? `${field} – ${message}` : message
+    }).join(', ')
     if (!error.response) return 'The API is not reachable. Start the backend and check VITE_API_BASE_URL.'
   }
   return error instanceof Error ? error.message : 'Request failed'

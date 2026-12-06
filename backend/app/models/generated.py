@@ -1045,6 +1045,7 @@ class BillingSettings(Base):
         CheckConstraint('default_due_days >= 0', name='ck_billing_settings_default_due_days_1'),
         CheckConstraint('decimal_places BETWEEN 0 AND 4', name='ck_billing_settings_decimal_places_2'),
         CheckConstraint("rounding_method IN ('half_up','half_even','up','down')", name='ck_billing_settings_rounding_method_3'),
+        CheckConstraint("jsonb_typeof(configuration) = 'object'", name='ck_billing_settings_configuration_4'),
         {"schema": "app"},
     )
 
@@ -1057,6 +1058,8 @@ class BillingSettings(Base):
     default_due_days: Mapped[int] = mapped_column(Integer(), nullable=False, server_default=text('15'))
     decimal_places: Mapped[int] = mapped_column(SmallInteger(), nullable=False, server_default=text('2'))
     rounding_method: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'half_up'"))
+    invoice_number_format: Mapped[str | None] = mapped_column(String(38), nullable=True)
+    configuration: Mapped[Any] = mapped_column(JSONB(), nullable=False, server_default=text("'{}'::jsonb"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text('now()'), onupdate=func.now())
 
 

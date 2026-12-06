@@ -1,5 +1,9 @@
 import type { PartyAddress } from '@/types/api'
+import { isStitchInvoiceLayout, type InvoiceTemplateLayout } from '@/services/billing.service'
 import { amountInWords, fromPaise, toPaise } from '@/utils/money'
+import { EngineeringInvoiceSheet } from './EngineeringInvoiceSheet'
+import { hasInvoiceAddress, hasSeparateShipping } from './invoiceAddresses'
+import { StitchInvoiceSheet } from './StitchInvoiceSheet'
 
 export const GST_DECLARATION = 'We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.'
 export const GST_TERMS = 'Please make payment by the due date mentioned above.'
@@ -25,6 +29,11 @@ export type TaxInvoiceLine = {
 
 export type TaxInvoiceInput = {
   businessName: string
+  logo?: string
+  layout?: InvoiceTemplateLayout
+  subtitle?: string
+  purchaseOrder?: string
+  paymentTerms?: string
   seller?: Partial<PartyAddress>
   buyer?: Partial<PartyAddress>
   shipTo?: Partial<PartyAddress>
@@ -43,6 +52,11 @@ export type TaxInvoiceInput = {
 
 export type TaxInvoiceView = {
   businessName: string
+  logo?: string
+  layout?: InvoiceTemplateLayout
+  subtitle?: string
+  purchaseOrder?: string
+  paymentTerms?: string
   headerLines: string[]
   invoiceNo: string
   invoiceDate: string
@@ -50,9 +64,10 @@ export type TaxInvoiceView = {
   seller: string[]
   buyer: string[]
   shipTo: string[]
+  separateShipping: boolean
   placeOfSupply: string
   supplyType: string
-  lines: { index: number; name: string; hsn: string; quantity: string; rate: string; discount: string; taxable: string }[]
+  lines: { index: number; name: string; hsn: string; unit: string; quantity: string; rate: string; discount: string; taxable: string; tax: string; cgst: string; sgst: string; igst: string }[]
   tableSubtotal: string
   taxableAmount: string
   discount: string
@@ -113,6 +128,8 @@ function partyLines(party: Partial<PartyAddress> | undefined, fallback: string) 
 }
 
 export function buildTaxInvoice(input: TaxInvoiceInput): TaxInvoiceView {
+  const invoiceDocument = !input.documentKind || input.documentKind === 'invoice'
+  const billingParty = invoiceDocument && !hasInvoiceAddress(input.buyer) ? input.shipTo : input.buyer
   let discount = 0
   let taxable = 0
   let gst = 0
@@ -133,10 +150,15 @@ export function buildTaxInvoice(input: TaxInvoiceInput): TaxInvoiceView {
       index: index + 1,
       name: line.description || 'Item',
       hsn: line.hsn || '—',
+      unit: line.unit || '—',
       quantity: prettyNumber(Number(line.quantity) || 0),
       rate: money(toPaise(line.unitPrice)),
       discount: money(discountPaise),
       taxable: money(taxablePaise),
+      tax: money(taxPaise),
+      cgst: money(toPaise(line.cgst)),
+      sgst: money(toPaise(line.sgst)),
+      igst: money(toPaise(line.igst)),
     }
   })
 
@@ -170,13 +192,19 @@ export function buildTaxInvoice(input: TaxInvoiceInput): TaxInvoiceView {
 
   return {
     businessName: (input.businessName || seller.name || 'Business').toUpperCase(),
+    logo: input.logo,
+    layout: input.layout,
+    subtitle: input.subtitle,
+    purchaseOrder: input.purchaseOrder,
+    paymentTerms: /^\d+$/.test(input.paymentTerms ?? '') ? `${input.paymentTerms} days` : input.paymentTerms,
     headerLines: [...new Set(headerLines)],
     invoiceNo: input.invoiceNo || 'Draft',
     invoiceDate: formatDate(input.invoiceDate),
     dueDate: formatDate(input.dueDate),
     seller: partyLines(seller, input.businessName || 'Seller'),
-    buyer: partyLines(input.buyer, 'Buyer'),
-    shipTo: partyLines(input.shipTo, input.buyer?.name || 'Ship to'),
+    buyer: partyLines(billingParty, 'Buyer'),
+    shipTo: partyLines(input.shipTo, billingParty?.name || 'Ship to'),
+    separateShipping: !invoiceDocument || hasSeparateShipping(billingParty, input.shipTo),
     placeOfSupply: input.placeOfSupply || input.buyer?.state || input.shipTo?.state || '—',
     supplyType: input.supplyType || (taxLines.some((row) => row.label.startsWith('IGST')) ? 'Inter-state' : gst ? 'Intra-state' : 'Exempt'),
     lines,
@@ -208,6 +236,8 @@ function Party({ title, lines }: { title: string; lines: string[] }) {
 }
 
 export function TaxInvoiceSheet({ invoice }: { invoice: TaxInvoiceView }) {
+  if (isStitchInvoiceLayout(invoice.layout)) return <StitchInvoiceSheet invoice={invoice} />
+  if (invoice.layout && invoice.layout !== 'standard') return <EngineeringInvoiceSheet invoice={invoice} />
   const quotation = invoice.documentTitle === 'QUOTATION'
   const salesOrder = invoice.documentTitle === 'SALES ORDER'
   const watermark = quotation ? 'QUOTATION' : salesOrder ? 'SALES ORDER' : ''
@@ -215,6 +245,7 @@ export function TaxInvoiceSheet({ invoice }: { invoice: TaxInvoiceView }) {
     <article className={quotation ? 'gst-invoice is-quotation' : salesOrder ? 'gst-invoice is-order' : 'gst-invoice'}>
       <header className="gst-head">
         <div>
+          {invoice.logo && <img className="gst-logo" src={invoice.logo} alt="" />}
           <h1>{invoice.businessName}</h1>
           {invoice.headerLines.map((line) => <p key={line}>{line}</p>)}
         </div>
@@ -225,12 +256,12 @@ export function TaxInvoiceSheet({ invoice }: { invoice: TaxInvoiceView }) {
           {invoice.dueDate !== '—' ? <p><strong>{invoice.dueLabel}:</strong> {invoice.dueDate}</p> : null}
         </div>
       </header>
-      <section className="gst-parties">
-        <Party title="FROM / SELLER" lines={invoice.seller} />
-        <Party title="BUYER / BILL TO" lines={invoice.buyer} />
+      <section className={`gst-parties${invoice.separateShipping ? '' : ' gst-parties-shared'}`}>
+        <Party title={invoice.separateShipping ? 'FROM / SELLER' : 'FROM'} lines={invoice.seller} />
+        {invoice.separateShipping && <Party title="BUYER / BILL TO" lines={invoice.buyer} />}
         <div className="gst-party">
-          <h3>DELIVERY / SHIP TO</h3>
-          {invoice.shipTo.map((line, index) => <p key={line} className={index === 0 ? 'name' : undefined}>{line}</p>)}
+          <h3>{invoice.separateShipping ? 'DELIVERY / SHIP TO' : 'TO'}</h3>
+          {(invoice.separateShipping ? invoice.shipTo : invoice.buyer).map((line, index) => <p key={index} className={index === 0 ? 'name' : undefined}>{line}</p>)}
           <p>Place of Supply: {invoice.placeOfSupply}</p>
           <p>Supply Type: {invoice.supplyType}</p>
         </div>

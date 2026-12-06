@@ -1516,6 +1516,8 @@ class BillingSettingsRead(AppSchema):
     default_due_days: int
     decimal_places: int
     rounding_method: Literal['half_up', 'half_even', 'up', 'down']
+    invoice_number_format: str | None
+    configuration: Any
     updated_at: datetime
 
 
@@ -1528,6 +1530,8 @@ class BillingSettingsCreate(AppSchema):
     default_due_days: int | None = None
     decimal_places: int | None = None
     rounding_method: Literal['half_up', 'half_even', 'up', 'down'] | None = None
+    invoice_number_format: str | None = None
+    configuration: Any | None = None
 
 
 class BillingSettingsUpdate(AppSchema):
@@ -1539,6 +1543,8 @@ class BillingSettingsUpdate(AppSchema):
     default_due_days: int | None = None
     decimal_places: int | None = None
     rounding_method: Literal['half_up', 'half_even', 'up', 'down'] | None = None
+    invoice_number_format: str | None = None
+    configuration: Any | None = None
 
 
 class DocumentSequenceRead(AppSchema):
